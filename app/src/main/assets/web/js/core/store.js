@@ -39,7 +39,6 @@ export function createStore(storage) {
   data.geo = data.geo || {};
   data.ctx = data.ctx || null;
 
-  let timer = null;
   const listeners = [];
 
   const store = {
@@ -47,17 +46,27 @@ export function createStore(storage) {
     get settings() {
       return data.settings;
     },
+    /** Salva subito: l'app e il pannello fluttuante condividono la stessa memoria. */
     save() {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        try {
-          st.setItem(KEY, JSON.stringify(data));
-        } catch (e) {
-          // spazio pieno: riduco la cronologia
-          data.log = data.log.slice(-100);
-          try { st.setItem(KEY, JSON.stringify(data)); } catch (e2) { /* ignoro */ }
-        }
-      }, 150);
+      try {
+        st.setItem(KEY, JSON.stringify(data));
+      } catch (e) {
+        data.log = data.log.slice(-100); // spazio pieno: riduco la cronologia
+        try { st.setItem(KEY, JSON.stringify(data)); } catch (e2) { /* ignoro */ }
+      }
+    },
+    /** Rilegge i dati salvati (aggiornati magari dall'altra parte di Klark). */
+    reload() {
+      try {
+        const fresh = JSON.parse(st.getItem(KEY) || 'null');
+        if (!fresh) return;
+        data.settings = { ...DEFAULT_SETTINGS, ...(fresh.settings || {}) };
+        data.notes = fresh.notes || [];
+        data.log = fresh.log || [];
+        data.geo = fresh.geo || {};
+        data.ctx = fresh.ctx || null;
+        data.lastJoke = fresh.lastJoke;
+      } catch (e) { /* ignoro */ }
     },
     set(key, value) {
       data.settings[key] = value;
@@ -70,6 +79,7 @@ export function createStore(storage) {
     addLog(role, text) {
       data.log.push({ role, text, ts: Date.now() });
       if (data.log.length > MAX_LOG) data.log.splice(0, data.log.length - MAX_LOG);
+      store.save();
       listeners.forEach((f) => f('log', text));
     },
     addNote(text) {

@@ -1,7 +1,10 @@
 package it.klark.app
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -16,7 +19,9 @@ import java.util.Locale
  * funziona anche offline se è scaricato il pacchetto italiano) e sintesi vocale.
  * Tutti i metodi vanno chiamati sul thread principale.
  */
-class VoiceIO(private val a: MainActivity) : RecognitionListener {
+class VoiceIO(private val ctx: Context, private val js: (String) -> Unit) : RecognitionListener {
+
+    private val main = Handler(Looper.getMainLooper())
 
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
@@ -26,17 +31,17 @@ class VoiceIO(private val a: MainActivity) : RecognitionListener {
     @Volatile var voiceName: String? = null
 
     init {
-        tts = TextToSpeech(a.applicationContext) { status ->
+        tts = TextToSpeech(ctx.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true
                 tts?.setLanguage(Locale.ITALIAN)
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
-                        a.js("Klark.native.onSpeakStart(" + JSONObject.quote(utteranceId ?: "") + ")")
+                        js("Klark.native.onSpeakStart(" + JSONObject.quote(utteranceId ?: "") + ")")
                     }
 
                     override fun onDone(utteranceId: String?) {
-                        a.js("Klark.native.onSpeakDone(" + JSONObject.quote(utteranceId ?: "") + ")")
+                        js("Klark.native.onSpeakDone(" + JSONObject.quote(utteranceId ?: "") + ")")
                     }
 
                     @Deprecated("Deprecated in Java")
@@ -54,9 +59,9 @@ class VoiceIO(private val a: MainActivity) : RecognitionListener {
                 })
                 val q = queued
                 queued = null
-                if (q != null) a.runOnUiThread { speak(q[0] as String, q[1] as String, q[2] as Float, q[3] as Float) }
+                if (q != null) main.post { speak(q[0] as String, q[1] as String, q[2] as Float, q[3] as Float) }
             } else {
-                a.js("Klark.native.onTtsError()")
+                js("Klark.native.onTtsError()")
             }
         }
     }
@@ -102,12 +107,12 @@ class VoiceIO(private val a: MainActivity) : RecognitionListener {
     // ---------- Ascolto comandi ----------
 
     fun listen(preferOffline: Boolean) {
-        if (!SpeechRecognizer.isRecognitionAvailable(a)) {
-            a.js("Klark.native.onListenError('unavailable')")
+        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
+            js("Klark.native.onListenError('unavailable')")
             return
         }
         if (recognizer == null) {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(a).also { it.setRecognitionListener(this) }
+            recognizer = SpeechRecognizer.createSpeechRecognizer(ctx).also { it.setRecognitionListener(this) }
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -115,13 +120,13 @@ class VoiceIO(private val a: MainActivity) : RecognitionListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "it-IT")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, a.packageName)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
             if (preferOffline) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
         try {
             recognizer?.startListening(intent)
         } catch (e: Exception) {
-            a.js("Klark.native.onListenError('start')")
+            js("Klark.native.onListenError('start')")
         }
     }
 
@@ -140,39 +145,39 @@ class VoiceIO(private val a: MainActivity) : RecognitionListener {
     }
 
     override fun onReadyForSpeech(params: Bundle?) {
-        a.js("Klark.native.onListenState('ready')")
+        js("Klark.native.onListenState('ready')")
     }
 
     override fun onBeginningOfSpeech() {
-        a.js("Klark.native.onListenState('speech')")
+        js("Klark.native.onListenState('speech')")
     }
 
     override fun onRmsChanged(rmsdB: Float) {
         val now = System.currentTimeMillis()
         if (now - lastLevel > 70 && !rmsdB.isNaN()) {
             lastLevel = now
-            a.js("Klark.native.onLevel($rmsdB)")
+            js("Klark.native.onLevel($rmsdB)")
         }
     }
 
     override fun onBufferReceived(buffer: ByteArray?) {}
 
     override fun onEndOfSpeech() {
-        a.js("Klark.native.onListenState('end')")
+        js("Klark.native.onListenState('end')")
     }
 
     override fun onError(error: Int) {
-        a.js("Klark.native.onListenError('$error')")
+        js("Klark.native.onListenError('$error')")
     }
 
     override fun onResults(results: Bundle?) {
         val best = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-        a.js("Klark.native.onListenResult(" + JSONObject.quote(best) + ")")
+        js("Klark.native.onListenResult(" + JSONObject.quote(best) + ")")
     }
 
     override fun onPartialResults(partialResults: Bundle?) {
         val p = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: return
-        a.js("Klark.native.onListenPartial(" + JSONObject.quote(p) + ")")
+        js("Klark.native.onListenPartial(" + JSONObject.quote(p) + ")")
     }
 
     override fun onEvent(eventType: Int, params: Bundle?) {}

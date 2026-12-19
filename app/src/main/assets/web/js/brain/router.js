@@ -4,6 +4,20 @@
 import { makeUtterance, isCancel, FOLLOW_MARKER } from './text.js';
 import { Context } from './context.js';
 
+const TOPICS = {
+  weather: 'meteo', volume: 'volume', torch: 'torcia', contact: 'chiamate e messaggi', calc: 'calcoli',
+  news: 'notizie', ask: 'quella ricerca', joke: 'barzellette',
+};
+
+const QUESTION_START = /^(chi|cosa|che cos|cos'|cose |qual|quale|quali|quando|dove|perche|come mai|come si|come funziona|come faccio|come posso|quanto|quanti|quante|quanta|in che|di che|che significa|cosa significa|parlami|dimmi|raccontami|spiegami|sai|cerca|cercami|trova|esiste|e vero|ricetta|consigli|consigliami|che differenza)/;
+
+/** È una domanda vera (da cercare in rete) e non un comando che non ho capito? */
+function looksLikeQuestion(u) {
+  if (QUESTION_START.test(u.text)) return true;
+  if (/\?\s*$/.test(u.raw) && u.words.length >= 3) return true;
+  return u.words.length >= 5;
+}
+
 export class Brain {
   constructor({ skills, store, platform, persona }) {
     this.skills = skills;
@@ -44,6 +58,9 @@ export class Brain {
 
   /** Elabora una frase e restituisce { say, end?, expect?, leaves?, after?, show? } */
   async handle(raw) {
+    // Memoria condivisa tra app e pannello fluttuante: riparto sempre dai dati più recenti
+    this.store.reload();
+    this.ctx = new Context(this.store.data.ctx);
     const u = makeUtterance(raw);
     this.store.addLog('user', u.raw);
     let reply;
@@ -107,9 +124,15 @@ export class Brain {
 
     if (best && best.m.score >= 0.3) return this.apply(best.sk, await best.sk.run(best.m, u, api));
 
-    // 4) Nessuna regola: cerco in rete.
-    const k = this.byId('knowledge');
-    return this.apply(k, await k.run({ intent: 'fallback', slots: { query: u.text } }, u, api));
+    // 4) Nessuna regola. Se è una domanda cerco in rete; altrimenti chiedo di chiarire
+    //    (niente ricerche su parole sparse tipo "abbassalo").
+    if (looksLikeQuestion(u)) {
+      const k = this.byId('knowledge');
+      return this.apply(k, await k.run({ intent: 'fallback', slots: { query: u.text } }, u, api));
+    }
+    const topic = last ? TOPICS[last.intent] : null;
+    if (topic) return { say: `Non ho capito bene, {h}. Parliamo ancora di ${topic}? Me lo dica in un altro modo.`, expect: true };
+    return { say: this.persona.line('notUnderstood'), expect: true };
   }
 
   apply(sk, r) {

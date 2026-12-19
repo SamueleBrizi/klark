@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <title>KLARK overlay</title>
+  <link rel="stylesheet" href="css/overlay.css" />
+</head>
+<body>
+  <!-- Pannello fluttuante mostrato sopra le altre app mentre parli con Klark ad app chiusa -->
+  <div class="ov" id="ov">
+    <div class="ov-orb" id="orb-frame"><canvas id="orb"></canvas></div>
+    <div class="ov-text">
+      <div class="ov-head">
+        <span class="ov-brand">KLARK</span>
+        <span class="ov-state" id="state-label">IN ASCOLTO</span>
+        <span id="state-hint" hidden></span>
+      </div>
+      <p class="ov-user" id="user-text"></p>
+      <p class="ov-klark" id="klark-text"></p>
+    </div>
+    <button class="ov-close" id="ov-close" aria-label="Chiudi">✕</button>
+  </div>
+  <script type="module" src="js/overlay-main.js"></script>
+</body>
+</html>

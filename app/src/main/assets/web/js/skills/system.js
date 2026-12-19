@@ -2,6 +2,11 @@
 
 import { parseClock, parseDuration, formatDuration } from '../brain/numbers.js';
 
+// Frasi di seguito sul volume, anche senza dire "volume": "abbassalo", "ancora", "un po' di più", "al 50"
+const VOL_FOLLOW =
+  /^(?:e\s+)?(?:ora\s+|adesso\s+|allora\s+|ok\s+)?(?:abbass\w*|alz\w*|aument\w*|diminuisc\w*|riduc\w*|piu forte|piu piano|piu alto|piu basso|ancora(?: un po'?)?(?: di piu| di meno)?|di piu|di meno|meno|un po'?(?: di piu| di meno| piu forte| piu piano)?|al massimo|massimo|al minimo|minimo|(?:mettilo |portalo )?al? \d{1,3}(?: ?%| per ?cento)?|toglilo|muto|silenzio)(?:\s+(?:per favore|grazie|ancora|ancora un po'?))?$/;
+const TORCH_FOLLOW = /^(?:e\s+)?(?:ora\s+|adesso\s+|ok\s+)?(spegni\w*|accendi\w*|togli\w*|chiudi\w*|riaccendi\w*)$/;
+
 const VOL_RE = /\b(volume|alza(?:mi)? (?:il |l')?(?:volume|audio)|abbassa(?:mi)? (?:il |l')?(?:volume|audio)|piu forte|piu piano|muto|silenzia|togli l'audio|riattiva l'audio|togli il muto)\b/;
 const TORCH_RE = /\b(torcia|flash|lampadina|luce del telefono)\b/;
 const MEDIA_RE =
@@ -17,14 +22,15 @@ export default {
     if (MEDIA_RE.test(t)) return { score: 0.88, intent: 'media', slots: {} };
     if (TORCH_RE.test(t)) return { score: 0.9, intent: 'torch', slots: {} };
     if (/\bbatteria\b/.test(t)) return { score: 0.9, intent: 'battery', slots: {} };
-    if (VOL_RE.test(t) || /^(alza|abbassa)$/.test(t)) return { score: 0.88, intent: 'volume', slots: {} };
+    if (VOL_RE.test(t) || /^(?:alza|abbassa)(?:lo|la|mi|melo)?$/.test(t) || /\b(?:aumenta|diminuisci|riduci)\s+(?:il\s+|l')?(?:volume|audio|suono)\b/.test(t)) {
+      return { score: 0.88, intent: 'volume', slots: {} };
+    }
     return null;
   },
 
   followUp(u, last) {
-    if (last.intent === 'volume' && /^(?:ancora|di piu|ancora un po'?|ancora di piu|piu)$/.test(u.text)) {
-      return { intent: 'volume', slots: { repeat: last.slots.action } };
-    }
+    if (last.intent === 'volume' && VOL_FOLLOW.test(u.text)) return { intent: 'volume', slots: { repeat: last.slots.action } };
+    if (last.intent === 'torch' && TORCH_FOLLOW.test(u.text)) return { intent: 'torch', slots: {} };
     return null;
   },
 
@@ -37,14 +43,17 @@ export default {
       let action = m.slots.repeat || null;
       let value = 2;
       const pct = t.match(/\b(\d{1,3})\s*(?:%|per ?cento)?\b/);
-      if (!action) {
-        if (/\b(muto|silenzia|togli l'audio)\b/.test(t)) action = 'mute';
-        else if (/\b(riattiva l'audio|togli il muto)\b/.test(t)) action = 'unmute';
-        else if (/\b(massimo|al massimo|tutto)\b/.test(t)) action = 'max';
-        else if (pct) { action = 'set'; value = Math.min(100, parseInt(pct[1], 10)); }
-        else if (/\b(abbassa|piu piano|diminuisci|giu|meno)\b/.test(t)) action = 'down';
-        else action = 'up';
-      }
+      const down = /\b(abbass\w*|piu piano|piu basso|diminuisc\w*|riduc\w*|giu|meno)\b/.test(t);
+      const up = /\b(alz\w*|aument\w*|piu forte|piu alto|su)\b/.test(t);
+      if (/\b(muto|silenzia|silenzio|togli l'audio|toglilo)\b/.test(t)) action = 'mute';
+      else if (/\b(riattiva l'audio|togli il muto)\b/.test(t)) action = 'unmute';
+      else if (/\b(massimo|al massimo|tutto)\b/.test(t)) action = 'max';
+      else if (/\b(minimo|al minimo)\b/.test(t)) { action = 'set'; value = 10; }
+      else if (pct) { action = 'set'; value = Math.min(100, parseInt(pct[1], 10)); }
+      else if (down) action = 'down';
+      else if (up) action = 'up';
+      else action = action || 'up'; // "ancora", "di più": ripete l'ultima direzione
+      if (/\b(ancora|di piu|un po)\b/.test(t) && action === 'up' && m.slots.repeat === 'down' && !up) action = 'down';
       const r = await dev.volume(action, value);
       if (unsupported(r)) return { say: 'Il volume posso regolarlo solo dall’app Android, {h}.' };
       const say = { mute: 'Audio disattivato.', unmute: 'Audio riattivato.', max: 'Volume al massimo.', set: `Volume al ${r.percent}%.`, up: `Alzato, ora è al ${r.percent}%.`, down: `Abbassato, ora è al ${r.percent}%.` }[action];
@@ -52,11 +61,11 @@ export default {
     }
 
     if (m.intent === 'torch') {
-      const on = !/\b(spegni|disattiva|togli|chiudi)\b/.test(t);
+      const on = !/\b(spegn\w*|disattiv\w*|togli\w*|chiud\w*)/.test(t);
       const r = await dev.torch(on);
       if (unsupported(r)) return { say: 'La torcia la controllo solo dall’app Android, {h}.' };
       if (!r.ok) return { say: 'Non riesco a usare la torcia, {h}.' };
-      return { say: on ? 'Torcia accesa.' : 'Torcia spenta.' };
+      return { say: on ? 'Torcia accesa.' : 'Torcia spenta.', last: { intent: 'torch', slots: { on } } };
     }
 
     if (m.intent === 'battery') {

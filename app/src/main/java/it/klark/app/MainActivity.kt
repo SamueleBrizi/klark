@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -20,15 +21,17 @@ import org.json.JSONObject
  * Schermata di Klark: ospita l'interfaccia HUD (HTML/JS in assets/web) e collega
  * il "cervello" JavaScript alle funzioni native (voce, telefono, ascolto continuo).
  */
-class MainActivity : Activity() {
+class MainActivity : Activity(), BridgeHost {
 
     lateinit var web: WebView
-    lateinit var voice: VoiceIO
-    lateinit var device: DeviceActions
+    override lateinit var voice: VoiceIO
+    override lateinit var device: DeviceActions
+    override val context: Context get() = this
+    override val inService = false
 
     private var pageReady = false
     private var pendingWake = false
-    @Volatile var wokeFromBackground = false
+    @Volatile private var wokeBg = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,8 +70,8 @@ class MainActivity : Activity() {
         web.webChromeClient = WebChromeClient()
         setContentView(web)
 
-        voice = VoiceIO(this)
-        device = DeviceActions(this)
+        voice = VoiceIO(this) { code -> js(code) }
+        device = DeviceActions(this) { this }
         web.addJavascriptInterface(KlarkBridge(this), "KlarkNative")
 
         KlarkBus.onWake = { triggerWakeInPage(false) }
@@ -95,11 +98,11 @@ class MainActivity : Activity() {
     }
 
     private fun triggerWakeInPage(fromBackground: Boolean) {
-        wokeFromBackground = fromBackground
+        wokeBg = fromBackground
         if (pageReady) js("Klark.native.onWake($fromBackground)") else pendingWake = true
     }
 
-    fun onPageReady() {
+    override fun onPageReady() {
         pageReady = true
         if (pendingWake) {
             pendingWake = false
@@ -107,10 +110,26 @@ class MainActivity : Activity() {
         }
     }
 
-    fun js(code: String) {
+    override fun js(code: String) {
         runOnUiThread {
             if (::web.isInitialized) web.evaluateJavascript(code, null)
         }
+    }
+
+    override fun wokeFromBackground(): Boolean = wokeBg
+
+    override fun goBackground() {
+        wokeBg = false
+        moveTaskToBack(true)
+    }
+
+    override fun keepScreenOn(on: Boolean) {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    override fun requestPermissions() {
+        device.requestPermissions(this)
     }
 
     fun dismissKeyguard(then: () -> Unit) {

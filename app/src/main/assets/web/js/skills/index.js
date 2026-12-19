@@ -14,5 +14,6 @@ import system from './system.js';
 import settings from './settings.js';
 import random from './random.js';
 import smalltalk from './smalltalk.js';
+import conversation from './conversation.js';
 
-export const skills = [random, memory, phone, settings, system, apps, weather, time, math, news, smalltalk, knowledge];
+export const skills = [random, memory, phone, settings, system, apps, weather, time, math, news, conversation, smalltalk, knowledge];

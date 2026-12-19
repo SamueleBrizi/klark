@@ -102,8 +102,17 @@ function resolution(r, target, data, api) {
 }
 
 async function proceed(data, contact, api) {
+  const lastContact = { intent: 'contact', slots: { contact } };
   if (data.action === 'call') {
-    return { say: `Chiamo ${contact.name}.`, leaves: true, after: () => api.platform.device.call(contact.number) };
+    return {
+      say: `Chiamo ${contact.name}.`,
+      leaves: true,
+      last: lastContact,
+      after: async () => {
+        const r = await api.platform.device.call(contact.number);
+        if (r && r.msg === 'needs_overlay') await api.platform.speak('Per chiamare ad app chiusa mi serve il permesso Mostra sopra altre app.', api.store.settings);
+      },
+    };
   }
   if (!data.body) {
     return { say: `Cosa scrivo a ${contact.name}?`, expect: true, pending: { kind: 'body', data: { ...data, contact, options: null } } };
@@ -112,9 +121,9 @@ async function proceed(data, contact, api) {
   const d = { action: 'message', body: data.body, contact, channel };
   if (api.store.settings.confirmMessages) {
     const via = channel === 'whatsapp' ? 'Su WhatsApp' : 'Via SMS';
-    return { say: `${via} a ${contact.name}: «${data.body}». Invio?`, expect: true, pending: { kind: 'confirm', data: d } };
+    return { say: `${via} a ${contact.name}: «${data.body}». Invio?`, expect: true, pending: { kind: 'confirm', data: d }, last: lastContact };
   }
-  return send(d, api);
+  return { ...(await send(d, api)), last: lastContact };
 }
 
 async function send(d, api) {
@@ -144,7 +153,21 @@ export default {
     return null;
   },
 
+  followUp(u, last) {
+    if (last.intent !== 'contact' || !last.slots.contact) return null;
+    const contact = last.slots.contact;
+    const t = u.lite.replace(/^(?:e|ed|poi|allora|ok|adesso|ora)\s+/i, '');
+    if (/^(?:ri)?chiam(?:alo|ala|alu|a)?\b|^richiama(?:lo|la)?\b|^telefonagli|^telefonale/i.test(t)) return { intent: 'callContact', slots: { contact } };
+    const m = t.match(/^(?:scrivi(?:gli|le)|manda(?:gli|le)|invia(?:gli|le)|di(?:gli|lle)|avvisal[oa])(?:\s+(?:un messaggio|un sms|un whatsapp|su whatsapp))?(?:\s+(?:che|:|,|dicendo))?\s*(.*)$/i);
+    if (m) return { intent: 'msgContact', slots: { contact, body: m[1] || '', channel: /whatsapp/i.test(t) ? 'whatsapp' : null } };
+    return null;
+  },
+
   async run(m, u, api) {
+    if (m.intent === 'callContact') return proceed({ action: 'call' }, m.slots.contact, api);
+    if (m.intent === 'msgContact') {
+      return proceed({ action: 'message', body: m.slots.body ? cleanBody(m.slots.body) : '', channel: m.slots.channel }, m.slots.contact, api);
+    }
     if (m.intent === 'call') {
       const target = cleanTarget(m.slots.target);
       return resolution(await resolveContact(target, api), target, { action: 'call' }, api);

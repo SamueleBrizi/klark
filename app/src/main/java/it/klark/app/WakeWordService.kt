@@ -62,6 +62,7 @@ class WakeWordService : Service(), RecognitionListener {
     private var lastWake = 0L
     private var sessionActive = false
     private var mode = "loading"
+    private var brain: ServiceBrain? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -75,6 +76,7 @@ class WakeWordService : Service(), RecognitionListener {
             setReferenceCounted(false)
             acquire()
         }
+        try { brain = ServiceBrain(this) } catch (e: Exception) { brain = null }
         loadModel()
     }
 
@@ -85,6 +87,8 @@ class WakeWordService : Service(), RecognitionListener {
 
     override fun onDestroy() {
         closeAudio()
+        try { brain?.destroy() } catch (e: Exception) { }
+        brain = null
         try { model?.close() } catch (e: Exception) { }
         model = null
         if (wakeLock?.isHeld == true) wakeLock?.release()
@@ -288,7 +292,12 @@ class WakeWordService : Service(), RecognitionListener {
         updateNotification()
         beep()
         val cb = KlarkBus.onWake
-        if (KlarkBus.activityVisible && cb != null) cb() else launchUi()
+        val b = brain
+        when {
+            KlarkBus.activityVisible && cb != null -> cb()   // app aperta: parla lì
+            b != null -> b.startSession()                     // app chiusa: conversazione solo vocale
+            else -> launchUi()
+        }
         // Se la schermata non prende la conversazione entro 12 secondi, torno ad ascoltare.
         main.postDelayed({ if (mode == "paused" && !sessionActive) startWake() }, 12000)
     }

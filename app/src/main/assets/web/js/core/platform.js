@@ -76,6 +76,7 @@ function nativePlatform(N) {
   return {
     name: 'android',
     isNative: true,
+    isService: () => (N.isService ? N.isService() : false),
     ready: () => N.ready(),
     speak(text, opts = {}) {
       const { id, p } = waiter('s');
@@ -212,6 +213,7 @@ function browserPlatform() {
   return {
     name: 'browser',
     isNative: false,
+    isService: () => false,
     ready: () => {},
     speak(text, opts = {}) {
       return new Promise((res) => {
