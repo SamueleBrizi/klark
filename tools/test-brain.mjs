@@ -21,6 +21,21 @@ const fakeForecast = JSON.stringify({
   },
 });
 
+function at(h, m, dayOffset = 0) { const d = new Date(); d.setDate(d.getDate() + dayOffset); d.setHours(h, m, 0, 0); return d.toISOString(); }
+function ev(home, away, date, state = 'pre', hs = '0', as = '0', clock = '') {
+  return { date, competitions: [{ competitors: [{ homeAway: 'home', team: { displayName: home }, score: hs }, { homeAway: 'away', team: { displayName: away }, score: as }], status: { displayClock: clock, type: { state, completed: state === 'post', shortDetail: state === 'post' ? 'FT' : clock } } }] };
+}
+function espnDay(url) {
+  const today = new Date(); const ymd = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const dates = url.match(/dates=([\d-]+)/)[1];
+  const all = [
+    ev('US Lecce', 'Parma', at(15, 0)), ev('Como', 'Pisa', at(15, 0)), ev('Juventus', 'AS Roma', at(20, 45)), ev('Internazionale', 'AC Milan', at(12, 30), 'in', '1', '0', "67'"),
+    ev('Napoli', 'Lazio', at(18, 0, 1)), ev('AS Roma', 'Atalanta', at(20, 45, -3), 'post', '2', '1'),
+  ];
+  const [a, b] = dates.split('-'); const end = b || a;
+  return { events: all.filter((e) => { const k = ymd(new Date(e.date)); return k >= a && k <= end; }) };
+}
+
 function http(url) {
   let body = '';
   if (url.includes('geocoding-api')) {
@@ -29,6 +44,16 @@ function http(url) {
   } else if (url.includes('api.open-meteo.com')) body = fakeForecast;
   else if (url.includes('list=search')) body = JSON.stringify({ query: { search: [{ title: 'Leonardo da Vinci' }] } });
   else if (url.includes('rest_v1/page/summary')) body = JSON.stringify({ type: 'standard', extract: 'Leonardo di ser Piero da Vinci (Anchiano, 15 aprile 1452 – Amboise, 2 maggio 1519) è stato un inventore, artista e scienziato italiano. Uomo dell\'età rinascimentale, incarnò in pieno lo spirito della sua epoca. Altra frase.' });
+  else if (url.includes('site.api.espn.com') && url.includes('/standings')) body = JSON.stringify({ children: [{ standings: { entries: [
+      { team: { displayName: 'Internazionale' }, stats: [{ name: 'points', value: 33 }, { name: 'rank', value: 1 }] },
+      { team: { displayName: 'Napoli' }, stats: [{ name: 'points', value: 31 }, { name: 'rank', value: 2 }] },
+      { team: { displayName: 'AC Milan' }, stats: [{ name: 'points', value: 30 }, { name: 'rank', value: 3 }] },
+      { team: { displayName: 'Juventus' }, stats: [{ name: 'points', value: 28 }, { name: 'rank', value: 4 }] },
+      { team: { displayName: 'AS Roma' }, stats: [{ name: 'points', value: 27 }, { name: 'rank', value: 5 }] } ] } }] });
+  else if (url.includes('site.api.espn.com') && url.includes('/ita.1/')) body = JSON.stringify(espnDay(url));
+  else if (url.includes('site.api.espn.com')) body = JSON.stringify({ events: [] });
+  else if (url.includes('torrepisa.example')) body = '<html><head><script>var x=1</script></head><body><nav>Menu Home Contatti</nav><p>Accetta i cookie per continuare la navigazione sul sito.</p><p>La Torre di Pisa è il campanile della cattedrale di Santa Maria Assunta, famosa nel mondo per la sua pendenza.</p><p>La torre è alta circa 56 metri e pesa circa 14.500 tonnellate, con una pendenza di circa quattro gradi.</p><footer>Copyright</footer></body></html>';
+  else if (url.includes('duckduckgo') && /torre/.test(decodeURIComponent(url))) body = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Ftorrepisa.example%2Finfo">Torre</a><a class="result__snippet" href="x">Scopri tutto sulla torre pendente più famosa del mondo, orari e biglietti.</a>';
   else if (url.includes('duckduckgo')) body = '<div class="result"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.esempio.it%2Fpagina&amp;rut=x">Titolo</a><a class="result__snippet" href="x">19 dic 2026 — Sergio <b>Mattarella</b> ha 85 anni ed è il presidente della Repubblica Italiana dal 2015.</a></div>';
   else if (url.includes('news.google.com')) body = '<rss><channel><title>Top</title><item><title>Prima notizia del giorno - Ansa</title></item><item><title><![CDATA[Seconda notizia & altro - Corriere]]></title></item><item><title>Terza notizia - Rai</title></item><item><title>Quarta - Sky</title></item></channel></rss>';
   return Promise.resolve({ ok: !!body, status: body ? 200 : 404, body });
@@ -129,6 +154,16 @@ await t('portami a piazza Navona', (r, c) => c.some((x) => x[0] === 'openUri' &&
 await t('cerca su youtube ricette di pasta', (r, c) => c.some((x) => x[0] === 'openUri' && /youtube\.com\/results/.test(x[1])));
 await t('notizie', 'Primo: Prima notizia del giorno.*Secondo: Seconda notizia & altro');
 await t('sì', 'Primo: Quarta', 'altre notizie');
+await t('che partite ci sono stasera in serie A?', 'Stasera in Serie A: alle 20:45 Juventus-Roma', 'partite stasera: dice le squadre');
+await t('che partite ci sono oggi', 'alle 15 Lecce-Parma e Como-Pisa, alle 20:45 Juventus-Roma. In corso: Inter-Milan 1 a 0', 'partite oggi: orari, squadre e diretta');
+await t('e domani?', 'Domani.*Napoli-Lazio', 'seguito: "e domani?"');
+await t('quando gioca la Roma', 'Roma gioca oggi alle 20:45 contro Juventus, in trasferta');
+await t('come sta andando l\'Inter', 'Inter-Milan 1 a 0, al 67');
+await t('com\'è finita la Roma l\'ultima partita', 'Roma-Atalanta è finita 2 a 1', 'risultato ultima partita');
+await t('classifica serie a', 'Inter 33.*In testa c\'è Inter');
+await t('in che posizione è la Juve in classifica', 'quarta.*28 punti');
+await t('quanto è alta la torre di Pisa', (r) => /56 metri/.test(r.say) && !/cookie/i.test(r.say) && r.show && /torrepisa/.test(r.show.url), 'legge la pagina e sintetizza la risposta (con fonte)');
+await t('che tempo fa a Roma', 'Non trovo una località|Roma', 'Roma città resta meteo, non calcio');
 await t('lancia una moneta', 'testa|croce');
 await t('chiamami Samuele', "D'accordo, Samuele");
 await t('come stai', 'Samuele|sistemi|meraviglia|Circuiti');

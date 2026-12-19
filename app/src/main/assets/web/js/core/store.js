@@ -76,8 +76,10 @@ export function createStore(storage) {
     onChange(f) {
       listeners.push(f);
     },
-    addLog(role, text) {
-      data.log.push({ role, text, ts: Date.now() });
+    addLog(role, text, src) {
+      const entry = { role, text, ts: Date.now() };
+      if (src) entry.src = src;
+      data.log.push(entry);
       if (data.log.length > MAX_LOG) data.log.splice(0, data.log.length - MAX_LOG);
       store.save();
       listeners.forEach((f) => f('log', text));

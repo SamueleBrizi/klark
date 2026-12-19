@@ -1,6 +1,7 @@
 // Risposte a domande generali cercando in rete: Wikipedia italiana + risultati di ricerca web.
 // Gratis e senza IA esterna: Klark legge le fonti e riassume le prime frasi.
 
+import { extractText, summarize, sourceName } from '../brain/summarize.js';
 import { firstSentences, stripHtml, decodeEntities, stripMarker, FOLLOW_MARKER, isYes, isNo } from '../brain/text.js';
 
 const Q_RE =
@@ -37,7 +38,7 @@ async function wiki(subject, api) {
     if (!hit) return null;
     const sum = await api.json(`https://it.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hit.title.replace(/ /g, '_'))}`);
     if (!sum || !sum.extract || sum.type === 'disambiguation') return null;
-    return { text: firstSentences(cleanForSpeech(sum.extract), 2, 330), source: 'Wikipedia: ' + hit.title };
+    return { text: firstSentences(cleanForSpeech(sum.extract), 2, 330), source: 'Wikipedia · ' + hit.title, url: `https://it.wikipedia.org/wiki/${encodeURIComponent(hit.title.replace(/ /g, '_'))}` };
   } catch (e) {
     return null;
   }
@@ -62,15 +63,48 @@ export function parseDuck(html) {
   return out;
 }
 
-async function webSnippet(q, api) {
+const SKIP_PAGE = /youtube\.com|youtu\.be|facebook\.com|instagram\.com|tiktok\.com|twitter\.com|x\.com|\.pdf$|amazon\./;
+
+/**
+ * Cerca in rete, apre le prime pagine, legge il testo e sintetizza le frasi che rispondono alla domanda.
+ * Se le pagine non si possono leggere, usa gli estratti dei risultati di ricerca.
+ */
+async function webAnswer(q, api) {
+  let results = [];
   try {
-    const html = await api.text(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}&kl=it-it`);
-    const res = parseDuck(html);
-    if (!res.length) return null;
-    return { text: firstSentences(res[0].snippet, 2, 300), source: res[0].domain || 'web', url: res[0].url };
+    results = parseDuck(await api.text(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}&kl=it-it`));
   } catch (e) {
     return null;
   }
+  if (!results.length) return null;
+
+  // 1) leggo le prime 3 pagine in parallelo
+  const pages = results.filter((r) => !SKIP_PAGE.test(r.url)).slice(0, 3);
+  const read = await Promise.all(
+    pages.map(async (r) => {
+      try {
+        const html = await api.text(r.url);
+        const sum = summarize(extractText(html), q);
+        return { ...r, sum };
+      } catch (e) {
+        return { ...r, sum: { text: '', score: 0 } };
+      }
+    })
+  );
+  const best = read.filter((r) => r.sum.text).sort((a, b) => b.sum.score - a.sum.score)[0];
+
+  // 2) sintesi degli estratti dei risultati (servono anche da confronto)
+  const snip = summarize(results.map((r) => r.snippet).join('\n'), q, { max: 2 });
+
+  let pick;
+  if (best && best.sum.score >= 0.5 && best.sum.score >= snip.score - 0.2) pick = { text: best.sum.text, domain: best.domain, url: best.url };
+  else if (snip.text) {
+    const from = results.find((r) => snip.text.includes(r.snippet.slice(0, 40))) || results[0];
+    pick = { text: snip.text, domain: from.domain, url: from.url };
+  } else pick = { text: firstSentences(results[0].snippet, 2, 300), domain: results[0].domain, url: results[0].url };
+
+  const name = sourceName(pick.domain);
+  return { text: (name ? `Secondo ${name}: ` : '') + pick.text, source: pick.domain || 'web', url: pick.url };
 }
 
 export default {
@@ -96,8 +130,8 @@ export default {
     const subject = (m.slots && m.slots.subject) || subjectOf(q);
     const isDef = DEF_RE.test(q) && !(m.slots && m.slots.forceWeb);
     let ans = null;
-    if (isDef) ans = (await wiki(subject, api)) || (await webSnippet(q, api));
-    else ans = (await webSnippet(q, api)) || (await wiki(subject, api));
+    if (isDef) ans = (await wiki(subject, api)) || (await webAnswer(q, api));
+    else ans = (await webAnswer(q, api)) || (await wiki(subject, api));
 
     if (!ans) {
       return {

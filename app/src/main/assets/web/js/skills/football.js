@@ -1,0 +1,281 @@
+// Calcio: partite di oggi/stasera/domani, risultati (anche in diretta), prossima partita di una squadra, classifica.
+// Dati gratuiti dal servizio pubblico di ESPN: Klark legge le squadre e gli orari e li dice a voce.
+
+import { stripMarker, FOLLOW_MARKER } from '../brain/text.js';
+
+const BASE = 'https://site.api.espn.com/apis';
+
+const LEAGUES = [
+  { re: /\bserie a\b|\bcampionato\b/, id: 'ita.1', name: 'Serie A' },
+  { re: /\bserie b\b/, id: 'ita.2', name: 'Serie B' },
+  { re: /\bchampions\b/, id: 'uefa.champions', name: 'Champions League' },
+  { re: /\beuropa league\b|\beuropa\b/, id: 'uefa.europa', name: 'Europa League' },
+  { re: /\bconference\b/, id: 'uefa.europa.conf', name: 'Conference League' },
+  { re: /\bcoppa italia\b/, id: 'ita.coppa_italia', name: 'Coppa Italia' },
+  { re: /\bpremier\b|\binghilterra\b|\binglese\b/, id: 'eng.1', name: 'Premier League' },
+  { re: /\bliga\b|\bspagna\b|\bspagnolo\b/, id: 'esp.1', name: 'Liga' },
+  { re: /\bbundesliga\b|\bgermania\b|\btedesco\b/, id: 'ger.1', name: 'Bundesliga' },
+  { re: /\bligue 1\b|\bligue\b|\bfrancia\b|\bfrancese\b/, id: 'fra.1', name: 'Ligue 1' },
+];
+const DEFAULT_LEAGUE = LEAGUES[0];
+const TEAM_LEAGUES = ['ita.1', 'uefa.champions', 'uefa.europa', 'uefa.europa.conf', 'ita.coppa_italia'];
+
+// alias detto in italiano -> come compare nei dati
+const TEAMS = {
+  juve: 'juventus', juventus: 'juventus', inter: 'inter', internazionale: 'inter', milan: 'milan', roma: 'roma', lazio: 'lazio',
+  napoli: 'napoli', atalanta: 'atalanta', fiorentina: 'fiorentina', viola: 'fiorentina', torino: 'torino', toro: 'torino',
+  bologna: 'bologna', genoa: 'genoa', verona: 'verona', udinese: 'udinese', cagliari: 'cagliari', lecce: 'lecce', parma: 'parma',
+  como: 'como', sassuolo: 'sassuolo', pisa: 'pisa', cremonese: 'cremonese', empoli: 'empoli', monza: 'monza', venezia: 'venezia',
+  sampdoria: 'sampdoria', samp: 'sampdoria', palermo: 'palermo', bari: 'bari', 'real madrid': 'real madrid', real: 'real madrid',
+  barcellona: 'barcelona', barca: 'barcelona', bayern: 'bayern', psg: 'paris', liverpool: 'liverpool', arsenal: 'arsenal',
+  chelsea: 'chelsea', 'manchester city': 'manchester city', city: 'manchester city', 'manchester united': 'manchester united',
+  united: 'manchester united', atletico: 'atletico', tottenham: 'tottenham', dortmund: 'dortmund',
+};
+const TEAM_KEYS = Object.keys(TEAMS).sort((a, b) => b.length - a.length);
+
+const RENAME = {
+  Internazionale: 'Inter', 'AC Milan': 'Milan', 'AS Roma': 'Roma', 'Hellas Verona': 'Verona', Barcelona: 'Barcellona',
+  'Bayern Munich': 'Bayern Monaco', 'Paris Saint-Germain': 'PSG', 'Atlético Madrid': 'Atletico Madrid', 'Atletico Madrid': 'Atletico Madrid',
+};
+export function itName(n) {
+  if (!n) return '?';
+  if (RENAME[n]) return RENAME[n];
+  return n.replace(/^(?:AS|AC|SS|SSC|US|ACF|FC|UC|AFC|SSD)\s+/, '').replace(/\s+(?:FC|Calcio|CFC|BC)$/, '').trim();
+}
+
+const SOCCER_CTX = /\b(partit[ae]|gioca|giocano|giochera|risultat[oi]|classifica|ha fatto|e finita|finita|sta andando|segnato|ha vinto|ha perso|pareggiato|prossima|calcio|in campo|contro chi|chi affronta|posizione|punti|giornata)\b/;
+
+function findTeam(t) {
+  for (const k of TEAM_KEYS) if (new RegExp('\\b' + k + '\\b').test(t)) return { key: k, match: TEAMS[k] };
+  return null;
+}
+function findLeague(t) {
+  return LEAGUES.find((l) => l.re.test(t)) || null;
+}
+
+function ymd(d) {
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+}
+function addDays(d, n) {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+function sameDay(a, b) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+function hhmm(d) {
+  return d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }).replace(/^0/, '').replace(/:00$/, '');
+}
+function dayWord(d, now = new Date()) {
+  if (sameDay(d, now)) return 'oggi';
+  if (sameDay(d, addDays(now, 1))) return 'domani';
+  if (sameDay(d, addDays(now, -1))) return 'ieri';
+  return d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+export function parseEvents(json, leagueName) {
+  return ((json && json.events) || []).map((e) => {
+    const c = (e.competitions && e.competitions[0]) || {};
+    const comp = c.competitors || [];
+    const home = comp.find((x) => x.homeAway === 'home') || comp[0] || {};
+    const away = comp.find((x) => x.homeAway === 'away') || comp[1] || {};
+    const status = c.status || e.status || {};
+    const type = status.type || {};
+    const tn = (x) => (x.team && (x.team.displayName || x.team.shortDisplayName || x.team.name)) || '';
+    return {
+      date: new Date(e.date),
+      home: itName(tn(home)),
+      away: itName(tn(away)),
+      rawHome: tn(home).toLowerCase(),
+      rawAway: tn(away).toLowerCase(),
+      hs: home.score,
+      as: away.score,
+      state: type.state || 'pre', // pre | in | post
+      completed: !!type.completed,
+      clock: status.displayClock || type.shortDetail || '',
+      detail: type.shortDetail || type.detail || '',
+      league: leagueName,
+    };
+  });
+}
+
+function describe(e, withTime = true) {
+  const m = `${e.home}-${e.away}`;
+  if (e.state === 'in') {
+    const when = /HT|intervallo|half/i.test(e.detail) ? 'intervallo' : e.clock ? `al ${e.clock.replace(/'$/, '')}° minuto` : 'in corso';
+    return `${m} ${e.hs} a ${e.as}, ${when}`;
+  }
+  if (e.state === 'post' || e.completed) return `${m} è finita ${e.hs} a ${e.as}`;
+  return withTime ? `alle ${hhmm(e.date)} ${m}` : m;
+}
+
+/** "alle 15 Lecce-Parma e Como-Pisa, alle 20:45 Juventus-Roma" */
+function speakFixtures(events) {
+  const live = events.filter((e) => e.state === 'in');
+  const done = events.filter((e) => e.state === 'post' || e.completed);
+  const next = events.filter((e) => e.state === 'pre' && !e.completed);
+  const parts = [];
+  if (next.length) {
+    const groups = [];
+    for (const e of next) {
+      const h = hhmm(e.date);
+      const g = groups.find((x) => x.h === h);
+      if (g) g.list.push(`${e.home}-${e.away}`);
+      else groups.push({ h, list: [`${e.home}-${e.away}`] });
+    }
+    parts.push(groups.map((g) => `alle ${g.h} ${g.list.join(' e ')}`).join(', '));
+  }
+  if (live.length) parts.push((parts.length ? 'In corso: ' : 'in corso ') + live.map((e) => describe(e)).join('; '));
+  if (done.length) parts.push('Già finite: ' + done.map((e) => `${e.home}-${e.away} ${e.hs} a ${e.as}`).join(', '));
+  return parts.join('. ');
+}
+
+async function scoreboard(api, leagueId, from, to) {
+  const dates = to && ymd(to) !== ymd(from) ? `${ymd(from)}-${ymd(to)}` : ymd(from);
+  const j = await api.json(`${BASE}/site/v2/sports/soccer/${leagueId}/scoreboard?dates=${dates}`);
+  const lg = LEAGUES.find((l) => l.id === leagueId);
+  return parseEvents(j, lg ? lg.name : '');
+}
+
+const ORD = ['', 'prima', 'seconda', 'terza', 'quarta', 'quinta', 'sesta', 'settima', 'ottava', 'nona', 'decima', 'undicesima', 'dodicesima', 'tredicesima', 'quattordicesima', 'quindicesima', 'sedicesima', 'diciassettesima', 'diciottesima', 'diciannovesima', 'ventesima'];
+
+export function parseStandings(j) {
+  const groups = (j && j.children) || [];
+  const entries = (groups[0] && groups[0].standings && groups[0].standings.entries) || (j && j.standings && j.standings.entries) || [];
+  const stat = (e, n) => {
+    const s = (e.stats || []).find((x) => x.name === n || x.type === n);
+    return s ? Number(s.value) : null;
+  };
+  return entries
+    .map((e, i) => ({ team: itName(e.team && (e.team.displayName || e.team.name)), raw: ((e.team && e.team.displayName) || '').toLowerCase(), points: stat(e, 'points'), rank: stat(e, 'rank') || i + 1 }))
+    .sort((a, b) => a.rank - b.rank);
+}
+
+/** "la Juve", "l'Inter", "il Milan" */
+function withArticle(key) {
+  const name = key.replace(/\b\w/g, (c) => c.toUpperCase());
+  if (/^(milan|bologna|genoa|torino|toro|como|sassuolo|pisa|napoli|parma|lecce|cagliari|monza|venezia|palermo|bari|verona|real madrid|real|barcellona|barca|bayern|psg|liverpool|arsenal|chelsea|manchester city|city|manchester united|united|atletico|tottenham|dortmund)$/.test(key)) return 'il ' + name;
+  if (/^[aeiou]/.test(key)) return "l'" + name;
+  return 'la ' + name;
+}
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+const SOURCE = { source: 'ESPN · dati partite', url: 'https://www.espn.com/soccer/' };
+
+export default {
+  id: 'football',
+
+  match(u) {
+    const t = u.text;
+    const team = findTeam(t);
+    const league = findLeague(t);
+    const ctx = SOCCER_CTX.test(t);
+    if (!ctx && !(league && /\b(oggi|stasera|domani|stanotte)\b/.test(t))) return null;
+    if (!team && !league && !/\bpartit[ae]\b|\bclassifica\b|\bcalcio\b/.test(t)) return null;
+    // "partite" senza calcio esplicito: ok solo se non è chiaramente altro (es. "partita a carte")
+    if (!team && !league && /\b(carte|scacchi|tennis|basket|pallavolo|playstation|videogioco)\b/.test(t)) return null;
+    let intent = 'fixtures';
+    if (/\bclassifica\b|\bposizione\b|\bpunti\b/.test(t)) intent = team ? 'teamRank' : 'standings';
+    else if (team && /\b(risultat|ha fatto|e finita|finita|sta andando|ha vinto|ha perso|pareggiato|segnato|come e andata)/.test(t)) intent = 'teamResult';
+    else if (team) intent = 'teamNext';
+    let day = 0;
+    if (/\bdomani\b/.test(t)) day = 1;
+    else if (/\bieri\b/.test(t)) day = -1;
+    else if (/\b(weekend|fine settimana)\b/.test(t)) day = 'weekend';
+    const evening = /\b(stasera|stanotte|questa sera)\b/.test(t);
+    return { score: 0.91, intent, slots: { team: team && team.match, teamLabel: team && team.key, league: (league || DEFAULT_LEAGUE).id, leagueName: (league || DEFAULT_LEAGUE).name, day, evening } };
+  },
+
+  followUp(u, last) {
+    if (!last.intent.startsWith('foot')) return null;
+    // solo seguiti brevi ("e domani?", "e in Champions?", "e la Juve?"): le richieste complete le gestisce match()
+    if (!FOLLOW_MARKER.test(u.text) && u.words.length > 4) return null;
+    if (/\b(classifica|posizione|punti|risultat|partite|gioca|quando|finita|andando)\b/.test(u.text)) return null;
+    const t = stripMarker(u.text);
+    const league = findLeague(t);
+    const team = findTeam(t);
+    let day = null;
+    if (/\bdomani\b/.test(t)) day = 1;
+    else if (/\b(oggi|stasera)\b/.test(t)) day = 0;
+    else if (/\bieri\b/.test(t)) day = -1;
+    if (!league && !team && day == null) return null;
+    const s = last.slots;
+    if (team) return { intent: s.kind === 'teamResult' ? 'teamResult' : 'teamNext', slots: { ...s, team: team.match, teamLabel: team.key } };
+    return {
+      intent: 'fixtures',
+      slots: { ...s, league: league ? league.id : s.league, leagueName: league ? league.name : s.leagueName, day: day != null ? day : s.day, evening: /\bstasera\b/.test(t) || (day == null && s.evening) },
+    };
+  },
+
+  async run(m, u, api) {
+    if (!api.online()) return { say: api.persona.line('offline') };
+    const s = m.slots;
+    const now = new Date();
+    const last = (kind) => ({ intent: 'football', slots: { ...s, kind } });
+    try {
+      if (m.intent === 'fixtures') {
+        let from = addDays(now, typeof s.day === 'number' ? s.day : 0);
+        let to = from;
+        if (s.day === 'weekend') {
+          from = addDays(now, (6 - now.getDay() + 7) % 7);
+          to = addDays(from, 1);
+        }
+        let ev = await scoreboard(api, s.league, from, to);
+        if (s.evening) ev = ev.filter((e) => e.date.getHours() >= 17 || e.state === 'in');
+        const when = s.day === 'weekend' ? 'Questo weekend' : s.evening ? (s.day === 1 ? 'Domani sera' : 'Stasera') : s.day === 1 ? 'Domani' : s.day === -1 ? 'Ieri' : 'Oggi';
+        if (!ev.length) {
+          // niente: cerco la prossima giornata entro una settimana
+          const ahead = (await scoreboard(api, s.league, addDays(from, 1), addDays(from, 8))).filter((e) => e.state === 'pre');
+          if (!ahead.length) return { say: `${when} in ${s.leagueName} non ci sono partite, {h}.`, show: SOURCE, last: last('fixtures') };
+          const d = ahead[0].date;
+          const same = ahead.filter((e) => sameDay(e.date, d)).slice(0, 6);
+          return { say: `${when} in ${s.leagueName} non si gioca. Le prossime sono ${dayWord(d)}: ${speakFixtures(same)}.`, show: SOURCE, last: last('fixtures') };
+        }
+        const list = ev.slice(0, 8);
+        let say = `${when} in ${s.leagueName}: ${speakFixtures(list)}.`;
+        if (ev.length > 8) say += ` E altre ${ev.length - 8} partite.`;
+        return { say, show: { ...SOURCE, list: list.map((e) => describe(e)) }, last: last('fixtures') };
+      }
+
+      if (m.intent === 'teamNext' || m.intent === 'teamResult') {
+        const lists = await Promise.all(
+          TEAM_LEAGUES.map((id) =>
+            (m.intent === 'teamNext' ? scoreboard(api, id, now, addDays(now, 14)) : scoreboard(api, id, addDays(now, -8), now)).catch(() => [])
+          )
+        );
+        const mine = lists.flat().filter((e) => e.rawHome.includes(s.team) || e.rawAway.includes(s.team)).sort((a, b) => a.date - b.date);
+        const label = cap(withArticle(s.teamLabel));
+        const live = mine.find((e) => e.state === 'in');
+        if (live) return { say: `In questo momento ${describe(live)}, in ${live.league}.`, show: SOURCE, last: last(m.intent) };
+        if (m.intent === 'teamNext') {
+          const n = mine.find((e) => e.state === 'pre');
+          if (!n) return { say: `Non trovo partite in programma per ${withArticle(s.teamLabel)} nei prossimi giorni, {h}.`, show: SOURCE };
+          const isHome = n.rawHome.includes(s.team);
+          const opp = isHome ? n.away : n.home;
+          return { say: `${label} gioca ${dayWord(n.date)} alle ${hhmm(n.date)} contro ${opp}, ${isHome ? 'in casa' : 'in trasferta'}, in ${n.league}.`, show: SOURCE, last: last('teamNext') };
+        }
+        const done = mine.filter((e) => e.state === 'post' || e.completed).pop();
+        if (!done) return { say: `Non trovo partite giocate di recente ${withArticle(s.teamLabel).replace(/^il /, 'dal ').replace(/^la /, 'dalla ').replace(/^l'/, "dall'")}, {h}.`, show: SOURCE };
+        return { say: `${dayWord(done.date).replace(/^./, (c) => c.toUpperCase())}, ${describe(done)}, in ${done.league}.`, show: SOURCE, last: last('teamResult') };
+      }
+
+      if (m.intent === 'standings' || m.intent === 'teamRank') {
+        const j = await api.json(`${BASE}/v2/sports/soccer/${s.league}/standings`);
+        const table = parseStandings(j);
+        if (!table.length) return { say: 'Non riesco a leggere la classifica in questo momento, {h}.' };
+        if (m.intent === 'teamRank') {
+          const r = table.find((x) => x.raw.includes(s.team) || x.team.toLowerCase().includes(s.team));
+          const label = cap(withArticle(s.teamLabel));
+          if (!r) return { say: `${label} non è nella classifica di ${s.leagueName}.` };
+          return { say: `${label} è ${ORD[r.rank] || r.rank + 'ª'} in ${s.leagueName} con ${r.points} punti.`, show: SOURCE, last: last('teamRank') };
+        }
+        const top = table.slice(0, 5).map((x) => `${x.team} ${x.points}`).join(', ');
+        return { say: `Classifica di ${s.leagueName}: ${top}. In testa c'è ${table[0].team}.`, show: SOURCE, last: last('standings') };
+      }
+    } catch (e) {
+      return { say: 'Non riesco a raggiungere i dati delle partite in questo momento, {h}.' };
+    }
+    return null;
+  },
+};

@@ -198,3 +198,7 @@ body[data-state='speaking'] .mic { background: radial-gradient(circle at 50% 35%
   .hint { display: none; }
   .mic { width: 58px; height: 58px; }
 }
+
+/* Fonti cliccabili */
+.source[data-url]:not([data-url='']) { color: var(--cyan); cursor: pointer; }
+.log-item .src { display: block; margin-top: 3px; font-family: var(--mono); font-size: 10px; color: var(--cyan); letter-spacing: 1px; }

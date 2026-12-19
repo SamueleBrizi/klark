@@ -52,6 +52,12 @@ document.getElementById('typebar').addEventListener('submit', (e) => {
   session.typed(text);
 });
 
+// Fonti cliccabili (sotto la risposta e nel registro)
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('#source, .src');
+  if (el && el.dataset.url) platform.device.openUri(el.dataset.url);
+});
+
 // ---------- Stato sistemi ----------
 async function refreshStatus() {
   hud.setNet(platform.online());

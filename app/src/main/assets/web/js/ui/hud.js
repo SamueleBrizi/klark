@@ -42,7 +42,8 @@ export function createHud({ store, orb }) {
   function showKlark(text, show) {
     klarkEl.textContent = text;
     fresh(klarkEl);
-    sourceEl.textContent = show && show.source ? '↳ FONTE · ' + show.source : '';
+    sourceEl.textContent = show && show.source ? '↳ FONTE · ' + show.source + (show.url ? '  ↗' : '') : '';
+    sourceEl.dataset.url = (show && show.url) || '';
   }
 
   function chip(id, cls, label) {
@@ -118,7 +119,7 @@ export function createHud({ store, orb }) {
     if (logTab === 'log') {
       const items = store.data.log.slice(-200).reverse();
       body.innerHTML = items.length
-        ? items.map((e) => `<div class="log-item ${e.role}"><span class="who">${e.role === 'user' ? 'TU' : 'KLARK'}</span><span class="txt">${esc(e.text)}<span class="ts">${when(e.ts)}</span></span></div>`).join('')
+        ? items.map((e) => `<div class="log-item ${e.role}"><span class="who">${e.role === 'user' ? 'TU' : 'KLARK'}</span><span class="txt">${esc(e.text)}${e.src ? `<a class="src" data-url="${esc(e.src.url)}">↳ FONTE · ${esc(e.src.name)}${e.src.url ? ' ↗' : ''}</a>` : ''}<span class="ts">${when(e.ts)}</span></span></div>`).join('')
         : '<p class="empty">Nessuna conversazione ancora.<br>Dica «Klark» per iniziare.</p>';
     } else {
       const notes = store.data.notes.slice().reverse();

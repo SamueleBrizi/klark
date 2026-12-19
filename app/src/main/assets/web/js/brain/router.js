@@ -76,7 +76,8 @@ export class Brain {
     }
     if (!reply || !reply.say) reply = { say: this.persona.line('notUnderstood'), expect: true };
     reply.say = this.persona.fill(reply.say);
-    this.store.addLog('klark', reply.say);
+    const sh = reply.show;
+    this.store.addLog('klark', reply.say, sh && sh.source ? { name: sh.source, url: sh.url || '' } : null);
     this.store.data.ctx = this.ctx.toJSON();
     this.store.save();
     return reply;
