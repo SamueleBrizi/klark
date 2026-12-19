@@ -43,6 +43,24 @@ class WakeWordService : Service(), RecognitionListener {
 
         @Volatile var instance: WakeWordService? = null
 
+        /** Sicurezza minima (0-1) con cui deve sentire "Klark" per attivarsi. */
+        private const val MIN_CONF = 0.86
+
+        /**
+         * Parole "civetta": quando qualcuno parla di altro, il riconoscitore sceglie queste
+         * invece di forzare "Klark". Riduce moltissimo le attivazioni sbagliate.
+         */
+        private val FILLER = listOf(
+            "che", "non", "sono", "per", "con", "una", "come", "cosa", "casa", "ciao", "bene", "allora", "quando", "dove",
+            "oggi", "domani", "grazie", "perché", "va", "sì", "no", "poi", "anche", "molto", "tutto", "fare", "dire", "adesso",
+            "ancora", "marco", "carla", "chiara", "clara", "carta", "parco", "porta", "classe", "calcio", "chiaro", "caro", "cara",
+            "carlo", "club", "bar", "mare", "sole", "cane", "mamma", "papà", "amore", "tempo", "sera", "notte", "lavoro", "scuola",
+            "macchina", "telefono", "messaggio", "video", "musica", "gioco", "parla", "ascolta", "guarda", "senti", "dimmi", "fammi",
+            "metti", "apri", "chiama", "manda", "scrivi", "ehi", "eh", "ah", "oh", "beh", "mah", "lara", "laura", "luca", "paolo",
+            "andrea", "giulia", "sara", "alex", "max", "black", "track", "park", "dark", "mark", "clarissa", "lacrima", "quasi",
+            "qua", "là", "là", "quello", "questo", "niente", "sempre", "mai", "vero", "cioè", "proprio", "comunque", "stasera"
+        )
+
         fun start(ctx: Context) {
             ContextCompat.startForegroundService(ctx, Intent(ctx, WakeWordService::class.java))
         }
@@ -242,6 +260,7 @@ class WakeWordService : Service(), RecognitionListener {
         closeAudio()
         return try {
             val r = if (grammar == null) Recognizer(m, 16000.0f) else Recognizer(m, 16000.0f, grammar)
+            if (grammar != null) r.setWords(true) // ci dà la "sicurezza" di ogni parola
             recognizer = r
             val s = SpeechService(r, 16000.0f)
             speech = s
@@ -259,6 +278,7 @@ class WakeWordService : Service(), RecognitionListener {
         onPartial = KlarkPrefs.wakeOnPartial(this)
         val grammar = JSONArray()
         triggers.forEach { grammar.put(it) }
+        FILLER.filter { it !in triggers }.forEach { grammar.put(it) }
         grammar.put("[unk]")
         if (openRecognizer(grammar.toString())) {
             mode = "listening"
@@ -290,19 +310,42 @@ class WakeWordService : Service(), RecognitionListener {
 
     private var lastLogged = ""
 
-    private fun check(text: String, final: Boolean) {
+    /** Sicurezza con cui è stata sentita una parola di attivazione nel risultato finale (0 se assente). */
+    private fun triggerConfidence(hypothesis: String?): Double {
+        return try {
+            val arr = JSONObject(hypothesis ?: "{}").optJSONArray("result") ?: return 0.0
+            var best = 0.0
+            for (i in 0 until arr.length()) {
+                val w = arr.getJSONObject(i)
+                if (w.optString("word") in triggers) best = maxOf(best, w.optDouble("conf", 0.0))
+            }
+            best
+        } catch (e: Exception) {
+            0.0
+        }
+    }
+
+    private fun check(text: String, final: Boolean, hypothesis: String? = null) {
         if (text.isBlank() || inCall()) return
         val words = text.lowercase().split(" ").filter { it.isNotBlank() }
         val real = words.filter { it != "[unk]" }
         if (real.isNotEmpty()) {
             KlarkLog.lastHeard = text
             KlarkBus.heard(text)
-            if (final && text != lastLogged) {
-                lastLogged = text
-                KlarkLog.add("Sentito: $text")
-            }
         }
-        if (real.any { it in triggers }) triggerWake()
+        if (!real.any { it in triggers }) return
+        if (final) {
+            val conf = triggerConfidence(hypothesis)
+            val ok = conf >= MIN_CONF
+            if (text != lastLogged) {
+                lastLogged = text
+                KlarkLog.add("Sentito \"$text\" (sicurezza ${(conf * 100).toInt()}%)" + if (ok) "" else " → ignorato")
+            }
+            if (ok) triggerWake()
+        } else {
+            // modalità reattiva: si attiva già sul parziale, solo se "Klark" è quasi l'unica parola
+            if (real.size <= 2) triggerWake()
+        }
     }
 
     override fun onPartialResult(hypothesis: String?) {
@@ -322,7 +365,7 @@ class WakeWordService : Service(), RecognitionListener {
         if (mode == "calibrating") {
             if (text.isNotBlank()) KlarkBus.calibration(text)
         } else if (mode == "listening") {
-            check(text, true)
+            check(text, true, hypothesis)
         }
     }
 

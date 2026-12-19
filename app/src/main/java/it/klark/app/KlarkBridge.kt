@@ -118,6 +118,10 @@ class KlarkBridge(private val h: BridgeHost) {
     @JavascriptInterface fun call(number: String): String = h.device.call(number)
     @JavascriptInterface fun sms(number: String, text: String): String = h.device.sms(number, text)
     @JavascriptInterface fun whatsapp(number: String, text: String): String = h.device.whatsapp(number, text)
+    @JavascriptInterface fun waCall(name: String, video: Boolean): String = h.device.waCall(name, video)
+    @JavascriptInterface fun clipboard(text: String): String = h.device.clipboard(text)
+    @JavascriptInterface fun armSend(pkgs: String, text: String): String = h.device.armSend(pkgs, text)
+    @JavascriptInterface fun autoSendEnabled(): Boolean = KlarkAccess.enabled
     @JavascriptInterface fun findApp(name: String): String = h.device.findApp(name)
     @JavascriptInterface fun launchApp(pkg: String): String = h.device.launchApp(pkg)
     @JavascriptInterface fun openUri(uri: String): String = h.device.openUri(uri)

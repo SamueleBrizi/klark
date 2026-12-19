@@ -119,6 +119,9 @@ function nativePlatform(N) {
       sms: async (n, t) => J(N.sms(n, t)),
       whatsapp: async (n, t) => J(N.whatsapp(n, t)),
       findApp: async (n) => J(N.findApp(n)),
+      waCall: async (n, video) => J(N.waCall(n, !!video)),
+      clipboard: async (t) => J(N.clipboard(t)),
+      armSend: async (pkgs, t) => J(N.armSend(pkgs, t || '')),
       launchApp: async (p) => J(N.launchApp(p)),
       openUri: async (u) => J(N.openUri(u)),
       volume: async (a, v) => J(N.volume(a, v | 0)),
@@ -141,6 +144,7 @@ function nativePlatform(N) {
       calibrateStart: () => N.calibrateStart(),
       calibrateStop: () => N.calibrateStop(),
     },
+    autoSendEnabled: () => (N.autoSendEnabled ? N.autoSendEnabled() : false),
     diagnostics: () => (N.diagnostics ? J(N.diagnostics()) : null),
     restartWake: () => N.restartWake && N.restartWake(),
     perms: {
@@ -287,6 +291,9 @@ function browserPlatform() {
         return { ok: true, msg: 'opened' };
       },
       findApp: unsupported,
+      waCall: unsupported,
+      clipboard: async (t) => { try { await navigator.clipboard.writeText(t); return { ok: true }; } catch (e) { return { ok: false }; } },
+      armSend: unsupported,
       launchApp: unsupported,
       openUri: async (u) => {
         if (/^https?:/.test(u)) { g.open(u, '_blank'); return { ok: true }; }
@@ -320,6 +327,7 @@ function browserPlatform() {
       calibrateStart: () => {},
       calibrateStop: () => {},
     },
+    autoSendEnabled: () => false,
     diagnostics: () => null,
     restartWake: () => {},
     perms: {

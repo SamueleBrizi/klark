@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="access_desc">Permette a Klark di premere INVIA nelle chat di WhatsApp, Telegram, Instagram e Messenger subito dopo un tuo comando vocale. Klark agisce solo per pochi secondi dopo che glielo chiedi e solo in queste app.</string>
+</resources>

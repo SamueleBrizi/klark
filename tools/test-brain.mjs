@@ -9,6 +9,7 @@ import { skills } from '../app/src/main/assets/web/js/skills/index.js';
 
 const calls = [];
 let online = true;
+let autoSend = true;
 
 const fakeGeo = (name, lat, lon) => JSON.stringify({ results: [{ name, latitude: lat, longitude: lon, country_code: 'IT' }] });
 const fakeForecast = JSON.stringify({
@@ -64,14 +65,17 @@ const rec = (name) => async (...a) => { calls.push([name, ...a]); return { ok: t
 const platform = {
   isNative: true,
   online: () => online,
+  autoSendEnabled: () => autoSend,
+  speak: async () => true,
   http,
   perms: { request: () => calls.push(['perms']) },
   device: {
     findContacts: async (n) => {
-      const book = [{ name: 'Marco Rossi', number: '3331112222' }, { name: 'Marco Bianchi', number: '3334445555' }, { name: 'Mamma', number: '3339998888' }];
+      const book = [{ name: 'Marco Rossi', number: '3331112222' }, { name: 'Marco Bianchi', number: '3334445555' }, { name: 'Mamma', number: '3339998888' }, { name: 'Papà', number: '3337776666' }, { name: 'Giuseppe Verdi', number: '3335554444' }];
       const q = n.toLowerCase();
       return { ok: true, contacts: book.filter((c) => c.name.toLowerCase().includes(q)) };
     },
+    waCall: rec('waCall'), clipboard: rec('clipboard'), armSend: rec('armSend'),
     findApp: async (n) => (/whatsapp/i.test(n) ? { ok: true, label: 'WhatsApp', pkg: 'com.whatsapp' } : { ok: false, msg: 'not_found' }),
     call: rec('call'), sms: rec('sms'), whatsapp: rec('whatsapp'), launchApp: rec('launchApp'), openUri: rec('openUri'),
     volume: rec('volume'), media: rec('media'), torch: rec('torch'), battery: rec('battery'), alarm: rec('alarm'), timer: rec('timer'),
@@ -166,6 +170,36 @@ await t('in che posizione è la Juve in classifica', 'quarta.*28 punti');
 await t('quanto è alta la torre di Pisa', (r) => /56 metri/.test(r.say) && !/cookie/i.test(r.say) && r.show && /torrepisa/.test(r.show.url), 'legge la pagina e sintetizza la risposta (con fonte)');
 await t('che tempo fa a Roma', 'Non trovo una località|Roma', 'Roma città resta meteo, non calcio');
 await t('lancia una moneta', 'testa|croce');
+// --- comandi per obiettivo ---
+await t('manda su WhatsApp un messaggio a papà', 'Cosa scrivo a Papà', 'obiettivo: WhatsApp + destinatario, chiede il testo');
+await t('arrivo tra dieci minuti', 'Su WhatsApp a Papà: «Arrivo tra dieci minuti». Invio', 'testo dettato → conferma');
+await t('sì', (r, c) => c.some((x) => x[0] === 'armSend' && /com\.whatsapp/.test(x[1])) && c.some((x) => x[0] === 'whatsapp' && x[1] === '3337776666' && x[2] === 'Arrivo tra dieci minuti'), 'invio automatico su WhatsApp');
+await t('apri WhatsApp e vai sulla chat con papà e scrivi ciao come stai', 'Su WhatsApp a Papà: «Ciao come stai»', 'frase a passaggi → un solo obiettivo');
+await t('no, scrivi ciao papà ci vediamo dopo', 'Papà: «Ciao papà ci vediamo dopo»', 'correzione del testo');
+await t('annulla', '.+');
+await t('apri la chat di mamma su whatsapp', (r, c) => c.some((x) => x[0] === 'whatsapp' && x[1] === '3339998888'), 'apri solo la chat');
+await t('fai una videochiamata a mamma su whatsapp', (r, c) => c.some((x) => x[0] === 'waCall' && x[1] === 'Mamma' && x[2] === true), 'videochiamata WhatsApp');
+await t('chiama papà su whatsapp', (r, c) => c.some((x) => x[0] === 'waCall' && x[1] === 'Papà' && x[2] === false), 'chiamata WhatsApp');
+await t('manda un messaggio a papa', 'Cosa scrivo a Papà', 'papa senza accento trova Papà');
+await t('annulla', '.+');
+await t('scrivi ciao a mamma', 'Mamma: «Ciao»', 'testo prima del destinatario');
+await t('annulla', '.+');
+await t('manda un messaggio a nonno che arrivo', 'Non trovo nonno in rubrica');
+await t('Giuseppe Verdi', 'Giuseppe Verdi: «Arrivo»', 'impara come è salvato in rubrica');
+await t('annulla', '.+');
+await t('scrivi a nonno ciao', 'Giuseppe Verdi', 'si ricorda l\'alias');
+await t('annulla', '.+');
+await t('scrivi a Marco Rossi su Instagram che ci vediamo dopo', 'nome utente Instagram di Marco Rossi');
+await t('marco punto rossi', 'Su Instagram a Marco Rossi: «Ci vediamo dopo». Invio');
+await t('sì', (r, c) => c.some((x) => x[0] === 'armSend' && /instagram/.test(x[1]) && x[2] === 'Ci vediamo dopo') && c.some((x) => x[0] === 'openUri' && /ig\.me\/m\/marco\.rossi/.test(x[1])), 'Instagram: apre il direct e scrive');
+await t('mandagli un vocale', 'vocali non posso registrarli', 'vocale: chiede il testo');
+await t('annulla', '.+');
+await t('dì a papà che arrivo', 'Papà: «Arrivo»');
+await t('annulla', '.+');
+await t('manda a papà su whatsapp sto arrivando', 'Su WhatsApp a Papà: «Sto arrivando»', 'testo senza "che"');
+await t('annulla', '.+');
+await t('messaggio a mamma su whatsapp: compra il pane', 'Su WhatsApp a Mamma: «Compra il pane»');
+await t('annulla', '.+');
 await t('chiamami Samuele', "D'accordo, Samuele");
 await t('come stai', 'Samuele|sistemi|meraviglia|Circuiti');
 await t('chiamami signore', "D'accordo, signore");

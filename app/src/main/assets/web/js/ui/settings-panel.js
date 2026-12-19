@@ -2,7 +2,7 @@
 
 import { on } from '../core/platform.js';
 
-const COMMON = new Set('e il la lo i gli le un una uno di a da in con su per che non si no ma o ho ha sono chi cosa ci mi ti'.split(' '));
+const COMMON = new Set('e il la lo i gli le un una uno di a da in con su per che non si no ma o ho ha sono chi cosa ci mi ti clara chiara carla carlo marco'.split(' '));
 
 export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
   const body = document.getElementById('settings-body');
@@ -22,6 +22,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
       row('Microfono, telefono, SMS, contatti', 'Per ascoltare, chiamare e scrivere ai contatti', b(st.mic && st.phone && st.sms && st.contacts, 'CONCEDI', 'runtime')),
       row('Notifiche', 'Mostra che Klark è in ascolto', b(st.notifications, 'CONCEDI', 'runtime')),
       row('Mostra sopra altre app', 'Serve per accendere lo schermo quando dice «Klark»', b(st.overlay, 'APRI', 'overlay')),
+      row('Invio automatico messaggi', 'Klark preme INVIA da solo su WhatsApp, Telegram e Instagram (Accessibilità → App installate → Klark)', b(st.autosend, 'APRI', 'accessibility')),
       row('Batteria senza limiti', 'Evita che il telefono spenga Klark in background', b(st.battery, 'APRI', 'battery')),
       row('App assistente predefinita', 'Facoltativo: tenendo premuto il tasto laterale si apre Klark', `<button class="btn" data-perm="assistant">APRI</button>`),
     ].join('');
@@ -55,7 +56,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
 
       <section class="sec"><h3>ATTIVAZIONE VOCALE</h3>
         ${row('Ascolto sempre attivo', P.isNative ? 'Risponde a «Klark» anche a schermo spento e senza internet' : 'Ascolta «Klark» finché la pagina è aperta', sw('wakeEnabled', s.wakeEnabled))}
-        ${P.isNative ? row('Reattività alta', 'Si attiva prima, ma con più falsi allarmi', `<label class="switch"><input type="checkbox" id="wake-high" ${P.wake.getHigh() ? 'checked' : ''}><span></span></label>`) : ''}
+        ${P.isNative ? row('Reattività alta', 'Si attiva un attimo prima, ma rischia di sentirsi chiamare per sbaglio. Consigliato: spento', `<label class="switch"><input type="checkbox" id="wake-high" ${P.wake.getHigh() ? 'checked' : ''}><span></span></label>`) : ''}
         ${P.isNative ? row('Parole che mi attivano', 'Separate da virgola', `<input type="text" id="wake-words" value="${words}">`) : ''}
         ${P.isNative ? row('Calibra la parola «Klark»', 'Consigliato al primo avvio: impara come pronuncia il mio nome', `<button class="btn solid" id="calib-start">CALIBRA</button>`) : ''}
         <div class="calib" id="calib">

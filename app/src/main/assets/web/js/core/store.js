@@ -38,6 +38,8 @@ export function createStore(storage) {
   data.log = data.log || [];
   data.geo = data.geo || {};
   data.ctx = data.ctx || null;
+  data.aliases = data.aliases || {}; // "papà" -> nome in rubrica
+  data.handles = data.handles || {}; // nomi utente Instagram/Messenger
 
   const listeners = [];
 
@@ -66,6 +68,8 @@ export function createStore(storage) {
         data.geo = fresh.geo || {};
         data.ctx = fresh.ctx || null;
         data.lastJoke = fresh.lastJoke;
+        data.aliases = fresh.aliases || {};
+        data.handles = fresh.handles || {};
       } catch (e) { /* ignoro */ }
     },
     set(key, value) {

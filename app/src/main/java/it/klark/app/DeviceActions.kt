@@ -58,6 +58,7 @@ class DeviceActions(private val ctx: Context, private val activity: () -> MainAc
             .put("notifications", if (Build.VERSION.SDK_INT >= 33) has(Manifest.permission.POST_NOTIFICATIONS) else true)
             .put("overlay", Settings.canDrawOverlays(ctx))
             .put("battery", pm.isIgnoringBatteryOptimizations(ctx.packageName))
+            .put("autosend", KlarkAccess.enabled)
             .toString()
     }
 
@@ -84,6 +85,7 @@ class DeviceActions(private val ctx: Context, private val activity: () -> MainAc
             "battery" -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
             "assistant" -> Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
             "voice" -> Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
+            "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
         }
         try {
@@ -179,6 +181,44 @@ class DeviceActions(private val ctx: Context, private val activity: () -> MainAc
             if (ctx.packageManager.getLaunchIntentForPackage(pkg) != null && launch(i)) return ok("opened")
         }
         return if (launch(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) ok("opened") else blocked()
+    }
+
+    /** Chiamata o videochiamata WhatsApp a un contatto (per nome come in rubrica). */
+    fun waCall(name: String, video: Boolean): String {
+        if (!has(Manifest.permission.READ_CONTACTS)) return fail("no_permission")
+        val mime = if (video) "vnd.android.cursor.item/vnd.com.whatsapp.video.call" else "vnd.android.cursor.item/vnd.com.whatsapp.voip.call"
+        val c = ctx.contentResolver.query(
+            android.provider.ContactsContract.Data.CONTENT_URI,
+            arrayOf("_id", COL_NAME),
+            "mimetype=? AND $COL_NAME LIKE ?",
+            arrayOf(mime, "%$name%"),
+            "$COL_NAME ASC"
+        ) ?: return fail("not_found")
+        c.use {
+            if (!it.moveToFirst()) return fail("not_on_whatsapp")
+            val id = it.getLong(0)
+            val shown = it.getString(1) ?: name
+            val i = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(Uri.parse("content://com.android.contacts/data/$id"), mime)
+                .setPackage("com.whatsapp")
+            return if (launch(i)) ok(shown) else blocked()
+        }
+    }
+
+    fun clipboard(text: String): String {
+        return try {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Klark", text))
+            ok()
+        } catch (e: Exception) {
+            fail("error")
+        }
+    }
+
+    fun armSend(pkgsCsv: String, text: String): String {
+        if (!KlarkAccess.enabled) return fail("disabled")
+        KlarkAccess.arm(pkgsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet(), text.ifBlank { null })
+        return ok()
     }
 
     // ---------- App e link ----------

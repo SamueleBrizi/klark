@@ -32,13 +32,16 @@ object KlarkBus {
 object KlarkPrefs {
     private fun sp(c: Context) = c.getSharedPreferences("klark", Context.MODE_PRIVATE)
 
-    val DEFAULT_WORDS = listOf("klark", "clark", "clarke", "clara")
+    val DEFAULT_WORDS = listOf("klark", "clark")
+
+    /** Nomi comuni da NON usare mai come parola di attivazione (troppi falsi allarmi). */
+    val BANNED = setOf("clara", "chiara", "carla", "carlo", "marco", "che", "e", "a", "la", "il")
 
     fun wakeWords(c: Context): List<String> {
         val raw = sp(c).getString("wake_words", null) ?: return DEFAULT_WORDS
         return try {
             val arr = JSONArray(raw)
-            val list = (0 until arr.length()).map { arr.getString(it).lowercase().trim() }.filter { it.isNotEmpty() }
+            val list = (0 until arr.length()).map { arr.getString(it).lowercase().trim() }.filter { it.isNotEmpty() && it !in BANNED }
             if (list.isEmpty()) DEFAULT_WORDS else list
         } catch (e: Exception) {
             DEFAULT_WORDS
@@ -49,7 +52,7 @@ object KlarkPrefs {
         sp(c).edit().putString("wake_words", json).apply()
     }
 
-    fun wakeOnPartial(c: Context): Boolean = sp(c).getBoolean("wake_partial", true)
+    fun wakeOnPartial(c: Context): Boolean = sp(c).getBoolean("wake_partial", false)
 
     fun setWakeOnPartial(c: Context, v: Boolean) {
         sp(c).edit().putBoolean("wake_partial", v).apply()
