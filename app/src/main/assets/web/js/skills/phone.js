@@ -5,6 +5,7 @@
 
 import { isYes, isNo, capFirst, listIt, deaccent } from '../brain/text.js';
 import { CHANNELS, detectChannel, appLabel } from './channels.js';
+import { report } from '../core/launch.js';
 
 // ---------------- Comprensione della frase ----------------
 
@@ -194,7 +195,7 @@ async function proceed(data, contact, api) {
         after: async () => {
           const r = await dev.waCall(contact.name, video);
           if (r && r.msg === 'not_on_whatsapp') await say(`${contact.name} non risulta su WhatsApp, {h}.`);
-          else if (r && r.msg === 'needs_overlay') await say('Per farlo ad app chiusa mi serve il permesso Mostra sopra altre app.');
+          else await report(r, api);
         },
       };
     }
@@ -203,8 +204,7 @@ async function proceed(data, contact, api) {
       leaves: true,
       last,
       after: async () => {
-        const r = await dev.call(contact.number);
-        if (r && r.msg === 'needs_overlay') await say('Per chiamare ad app chiusa mi serve il permesso Mostra sopra altre app.');
+        await report(await dev.call(contact.number), api);
       },
     };
   }
@@ -227,7 +227,7 @@ async function proceed(data, contact, api) {
   }
 
   if (data.action === 'openChat') {
-    return { say: `Apro la chat di ${contact.name} su ${appLabel(channel)}.`, leaves: true, last, after: () => openChat(channel, contact, handle, '', api, false) };
+    return { say: `Apro la chat di ${contact.name} su ${appLabel(channel)}.`, leaves: true, last, after: async () => report(await openChat(channel, contact, handle, '', api, false), api) };
   }
   if (/^(?:un |il )?(?:messaggio )?(?:vocale|audio|nota vocale)$/i.test(data.body || '')) {
     return { say: `I vocali non posso registrarli, {h}, ma scrivo io quello che mi detta. Cosa scrivo a ${contact.name}?`, expect: true, last, pending: { kind: 'body', data: { ...data, body: '', channel, contact, options: null } } };
@@ -271,7 +271,7 @@ async function send(d, api) {
     : d.channel === 'whatsapp'
       ? "Apro WhatsApp con il messaggio già scritto: le basta premere invio. Se attiva l'invio automatico nelle impostazioni, lo faccio io."
       : `Apro la chat su ${label} e ho copiato il messaggio: le basta incollarlo e premere invio.`;
-  return { say, leaves: true, after: () => openChat(d.channel, d.contact, d.handle, d.body, api, true) };
+  return { say, leaves: true, after: async () => report(await openChat(d.channel, d.contact, d.handle, d.body, api, true), api) };
 }
 
 export default {

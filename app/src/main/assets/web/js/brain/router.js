@@ -3,6 +3,8 @@
 
 import { makeUtterance, isCancel, FOLLOW_MARKER } from './text.js';
 import { Context } from './context.js';
+import { aiReady } from './ai.js';
+import { freeTalk } from '../skills/mind.js';
 
 const TOPICS = {
   weather: 'meteo', volume: 'volume', torch: 'torcia', contact: 'chiamate e messaggi', calc: 'calcoli',
@@ -125,8 +127,12 @@ export class Brain {
 
     if (best && best.m.score >= 0.3) return this.apply(best.sk, await best.sk.run(best.m, u, api));
 
-    // 4) Nessuna regola. Se è una domanda cerco in rete; altrimenti chiedo di chiarire
-    //    (niente ricerche su parole sparse tipo "abbassalo").
+    // 4) Nessuna regola. Col cervello IA: conversazione libera (le domande su fatti attuali passano dalla rete).
+    if (aiReady(api) && !(looksLikeQuestion(u) && /\b(oggi|stasera|ieri|domani|adesso|ultim\w*|prezzo|quanto costa|orari|risultat\w*|notizi\w*|chi ha vinto|aperto|meteo)\b/.test(u.text))) {
+      const r = await freeTalk(u, api);
+      if (r) return r;
+    }
+    // Senza IA: se è una domanda cerco in rete; altrimenti chiedo di chiarire
     if (looksLikeQuestion(u)) {
       const k = this.byId('knowledge');
       return this.apply(k, await k.run({ intent: 'fallback', slots: { query: u.text } }, u, api));

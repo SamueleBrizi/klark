@@ -131,4 +131,21 @@ class KlarkBridge(private val h: BridgeHost) {
     @JavascriptInterface fun battery(): String = h.device.battery()
     @JavascriptInterface fun alarm(hour: Int, minutes: Int, label: String): String = h.device.alarm(hour, minutes, label)
     @JavascriptInterface fun timer(seconds: Int, label: String): String = h.device.timer(seconds, label)
+    @JavascriptInterface fun stopAlarm(): String = h.device.stopAlarm()
+
+    // ---------- Cervello IA sul telefono ----------
+    @JavascriptInterface fun aiStatus(): String = KlarkAI.status(ctx)
+    @JavascriptInterface fun aiDownload(): String = KlarkAI.startDownload(ctx)
+    @JavascriptInterface fun aiDelete() { thread { KlarkAI.delete(ctx) } }
+    @JavascriptInterface fun aiAsk(prompt: String, id: String) {
+        thread {
+            val res = try {
+                JSONObject().put("ok", true).put("text", KlarkAI.ask(ctx, prompt))
+            } catch (t: Throwable) {
+                KlarkLog.add("Errore cervello IA: " + t.javaClass.simpleName + " " + (t.message ?: ""))
+                JSONObject().put("ok", false).put("error", t.message ?: "")
+            }
+            h.js("Klark.native.onAi(" + JSONObject.quote(id) + "," + JSONObject.quote(res.toString()) + ")")
+        }
+    }
 }

@@ -1,6 +1,7 @@
 // Apre app, mette musica, avvia il navigatore e fa ricerche su Google/YouTube.
 
 import { titleCase } from '../brain/text.js';
+import { report } from '../core/launch.js';
 
 const OPEN_RE = /^(?:apri|apriti|aprimi|avvia|lancia|fammi aprire|vai su|vai in|entra in|accedi a)\s+(.+)$/;
 const MUSIC_RE = /^(?:metti|mettimi|riproduci|fammi sentire|fammi ascoltare|suona|suonami|ascoltiamo|voglio (?:sentire|ascoltare)|play)\s+(.+)$/;
@@ -55,7 +56,7 @@ export default {
         return { say: 'Apro il sito.', leaves: true, after: () => dev.openUri('https://' + s.name.replace(/\s/g, '')) };
       }
       const r = await dev.findApp(s.name);
-      if (r && r.ok) return { say: `Apro ${r.label}.`, leaves: true, after: () => dev.launchApp(r.pkg) };
+      if (r && r.ok) return { say: `Apro ${r.label}.`, leaves: true, after: async () => report(await dev.launchApp(r.pkg), api) };
       if (r && r.msg === 'unsupported') return { say: "Dal browser non posso aprire le app, {h}: serve l'app Android di Klark." };
       return { say: `Non trovo nessuna app chiamata ${s.name}, {h}.` };
     }
@@ -76,8 +77,9 @@ export default {
         say,
         leaves: true,
         after: async () => {
-          const r = await dev.openUri(uri);
-          if (!r.ok && service === 'spotify') await dev.openUri(musicUri(q, 'youtube'));
+          let r = await dev.openUri(uri);
+          if (!r.ok && r.msg !== 'notified' && service === 'spotify') r = await dev.openUri(musicUri(q, 'youtube'));
+          await report(r, api);
         },
       };
     }
@@ -88,8 +90,9 @@ export default {
         say: `Imposto il navigatore verso ${titleCase(dest)}.`,
         leaves: true,
         after: async () => {
-          const r = await dev.openUri(`google.navigation:q=${e}`);
-          if (!r.ok) await dev.openUri(`https://www.google.com/maps/dir/?api=1&destination=${e}`);
+          let r = await dev.openUri(`google.navigation:q=${e}`);
+          if (!r.ok && r.msg !== 'notified') r = await dev.openUri(`https://www.google.com/maps/dir/?api=1&destination=${e}`);
+          await report(r, api);
         },
       };
     }
@@ -102,7 +105,7 @@ export default {
         maps: `https://www.google.com/maps/search/${e}`,
         'google maps': `https://www.google.com/maps/search/${e}`,
       };
-      return { say: `Cerco ${s.q} su ${s.site}.`, leaves: true, after: () => dev.openUri(urls[s.site]) };
+      return { say: `Cerco ${s.q} su ${s.site}.`, leaves: true, after: async () => report(await dev.openUri(urls[s.site]), api) };
     }
     return null;
   },

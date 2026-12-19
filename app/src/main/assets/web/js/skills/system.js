@@ -17,6 +17,9 @@ export default {
 
   match(u) {
     const t = u.text;
+    if (/\b(ferma|spegni|stop|basta|zitta|silenzia)\b.*\b(sveglia|timer|suoneria|allarme)\b|^(?:basta|stop|ferma)$/.test(t) && /\b(sveglia|timer|suoneria|allarme)\b|^(?:basta|stop|ferma)$/.test(t)) {
+      if (/\b(sveglia|timer|suoneria|allarme)\b/.test(t)) return { score: 0.95, intent: 'stopAlarm', slots: {} };
+    }
     if (/\b(sveglia|svegliami)\b/.test(t) && !/\b(apri|che ore)\b/.test(t)) return { score: 0.9, intent: 'alarm', slots: {} };
     if (/\b(timer|conto alla rovescia|avvisami (?:tra|fra))\b/.test(t)) return { score: 0.9, intent: 'timer', slots: {} };
     if (MEDIA_RE.test(t)) return { score: 0.88, intent: 'media', slots: {} };
@@ -87,6 +90,11 @@ export default {
       return { say: { pause: 'In pausa.', play: 'Riprendo.', next: 'Prossimo brano.', prev: 'Brano precedente.', toggle: 'Fatto.' }[action] };
     }
 
+    if (m.intent === 'stopAlarm') {
+      await dev.stopAlarm();
+      return { say: 'Fatto, silenzio.' };
+    }
+
     if (m.intent === 'alarm') {
       const c = parseClock(t);
       if (!c) return { say: 'A che ora la sveglio, {h}?', expect: true, pending: { kind: 'alarmTime' } };
@@ -115,11 +123,11 @@ export default {
 };
 
 async function setAlarm(c, api) {
-  const r = await api.platform.device.alarm(c.h, c.m, 'Klark');
+  const r = await api.platform.device.alarm(c.h, c.m, 'Sveglia');
   const hh = `${c.h}:${String(c.m).padStart(2, '0')}`;
   if (r && r.msg === 'unsupported') return { say: 'Le sveglie posso impostarle solo dall’app Android, {h}.' };
-  if (!r || !r.ok) return { say: 'Non trovo l’app Orologio per impostare la sveglia, {h}.' };
-  return { say: `Sveglia impostata alle ${hh}.` };
+  if (!r || !r.ok) return { say: 'Non sono riuscito a impostare la sveglia, {h}.' };
+  return { say: `Sveglia impostata alle ${hh}.` + (r.msg === 'internal' ? ' Suonerà con la suoneria sveglia del telefono.' : '') };
 }
 
 async function setTimer(sec, api) {

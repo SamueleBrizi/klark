@@ -28,6 +28,27 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     ].join('');
   }
 
+  function aiSection() {
+    const a = (P.ai && P.ai.status()) || {};
+    const gb = (n) => (n / 1e9).toFixed(1).replace('.', ',') + ' GB';
+    let ctrl;
+    let sub;
+    if (a.installed) {
+      sub = 'Installato: Klark ragiona, dà pareri e conversa liberamente. Funziona anche offline.';
+      ctrl = `<button class="btn danger" id="ai-delete">ELIMINA</button>`;
+    } else if (a.downloading) {
+      sub = `Download in corso: ${a.progress || 0}% (può continuare anche a schermo spento)`;
+      ctrl = `<span class="btn done">${a.progress || 0}%</span>`;
+    } else {
+      sub = `Modello Qwen 2.5, gratuito e sul telefono (nessun token, nessun costo). Pesa 1,6 GB: meglio col Wi-Fi. Spazio libero: ${gb(a.free || 0)}.`;
+      ctrl = `<button class="btn solid" id="ai-download">SCARICA</button>`;
+    }
+    return `<section class="sec"><h3>CERVELLO IA</h3>
+      ${row('Intelligenza conversazionale', sub, ctrl)}
+      <div class="note-box">Con il cervello IA Klark risponde come una persona: ragiona sul contesto («secondo te chi vince?»), spiega i perché, riassume quello che trova in rete. Le risposte libere impiegano qualche secondo; i comandi (chiamate, messaggi, app, sveglie) restano immediati.</div>
+    </section>`;
+  }
+
   function diagSection() {
     const d = P.diagnostics() || {};
     const esc = (x) => String(x || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -65,6 +86,8 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
           <div class="actions"><button class="btn solid" id="calib-save" disabled>SALVA</button><button class="btn" id="calib-retry">RIPROVA</button><button class="btn danger" id="calib-cancel">ANNULLA</button></div>
         </div>
       </section>
+
+      ${P.isNative ? aiSection() : ''}
 
       <section class="sec"><h3>IDENTITÀ</h3>
         ${row('Come la chiamo', 'Es. signore, oppure il suo nome', `<input type="text" data-key="honorific" value="${s.honorific || ''}">`)}
@@ -136,6 +159,13 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     q('log-clear').addEventListener('click', () => { if (confirm('Cancellare tutta la cronologia delle conversazioni?')) { store.clearLog(); render(); } });
     q('notes-clear').addEventListener('click', () => { if (confirm('Cancellare tutte le note?')) { store.clearNotes(); render(); } });
     if (q('calib-start')) bindCalibration();
+    if (q('ai-download')) q('ai-download').addEventListener('click', () => {
+      const r = P.ai.download() || {};
+      if (r.msg === 'no_space') hud.toast('Serve almeno 2 GB liberi sul telefono');
+      else hud.toast('Download avviato: lo vede nelle notifiche');
+      setTimeout(render, 1500);
+    });
+    if (q('ai-delete')) q('ai-delete').addEventListener('click', () => { if (confirm('Eliminare il cervello IA? Libera 1,6 GB.')) { P.ai.remove(); setTimeout(render, 800); } });
     if (q('diag-restart')) q('diag-restart').addEventListener('click', () => { P.restartWake(); hud.toast('Riavvio l’ascolto…'); setTimeout(render, 2500); });
     if (q('diag-copy')) q('diag-copy').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(JSON.stringify(P.diagnostics(), null, 1)); hud.toast('Log copiato: incollalo nella chat con Claude'); } catch (e) { hud.toast('Copia non riuscita'); }
@@ -197,6 +227,12 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
   });
   on('heard', (t) => { const el = document.getElementById('diag-heard'); if (el) el.textContent = t; });
   on('permissions', () => { if (document.getElementById('panel-settings').classList.contains('open')) render(); });
+
+  // aggiorna la percentuale del download mentre il pannello è aperto
+  setInterval(() => {
+    const panel = document.getElementById('panel-settings');
+    if (panel && panel.classList.contains('open') && P.ai && (P.ai.status() || {}).downloading) render();
+  }, 5000);
 
   return { render };
 }

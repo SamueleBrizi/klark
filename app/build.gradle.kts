@@ -17,6 +17,8 @@ android {
         targetSdk = 34
         versionCode = runNumber
         versionName = "1.0.$runNumber"
+        // solo telefoni moderni a 64 bit (come il Galaxy A34): APK molto più leggero
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     // Chiave fissa (inclusa nel progetto) così gli aggiornamenti non richiedono di disinstallare.
@@ -58,4 +60,6 @@ dependencies {
     // Vosk: riconoscimento vocale offline per la parola di attivazione "Klark"
     implementation("net.java.dev.jna:jna:5.13.0@aar")
     implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    // Cervello IA sul telefono (modello scaricato a parte, facoltativo)
+    implementation("com.google.mediapipe:tasks-genai:0.10.24")
 }

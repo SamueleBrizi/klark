@@ -13,7 +13,6 @@ const RULES = [
   { re: /^(?:e tu|e te|tu come stai|e tu come stai|tu invece)$/, r: ['Io benissimo, grazie per averlo chiesto, {h}.', 'Sempre in forma, {h}. Pronto a qualsiasi cosa.'] },
   { re: /^(?:sei sicuro|davvero|ne sei certo|sicuro)$/, r: ['Ho riportato quello che ho trovato, {h}. Se vuole verifico di nuovo.', 'Per quanto posso saperlo io, sì.'] },
   { re: /^(?:hai capito|mi hai capito|capito)$/, r: ['Perfettamente, {h}.', 'Forte e chiaro.'] },
-  { re: /^(?:perche|e perche|come mai)$/, r: ['Diciamo che è la risposta più sensata che ho, {h}. Se vuole posso cercare altro in rete.'] },
   { re: /^(?:si|certo|esatto|giusto|esattamente|proprio cosi)$/, r: ['Perfetto.', 'Bene, {h}.'] },
   { re: /^(?:aspetta|un attimo|un momento|aspetta un attimo)$/, r: ['Certo, prenda il suo tempo.'], expect: true },
   { re: /^(?:lascia perdere|non fa niente|fa niente|niente niente)$/, r: ['Come desidera.'], end: true },

@@ -26,7 +26,13 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
   async function respond(text) {
     hud.showUser(text);
     hud.setState('thinking');
-    const reply = await brain.handle(text);
+    const pending = brain.handle(text);
+    const slow = await Promise.race([pending.then(() => false), new Promise((r) => setTimeout(() => r(true), 1600))]);
+    if (slow) {
+      platform.speak(persona.pick(['Un attimo.', 'Ci penso.', 'Vediamo…', 'Un istante, {h}.']).replace('{h}', persona.H()), { rate: store.settings.rate, pitch: store.settings.pitch });
+      hud.setState('thinking');
+    }
+    const reply = await pending;
     await speak(reply.say, reply.show);
     if (reply.after) {
       try { await reply.after(); } catch (e) { console.error(e); }

@@ -142,7 +142,7 @@ class DeviceActions(private val ctx: Context, private val activity: () -> MainAc
                 tm.placeCall(uri, Bundle())
                 ok("calling")
             } else {
-                if (launch(Intent(Intent.ACTION_DIAL, uri))) ok("dial") else fail("needs_overlay")
+                if (launch(Intent(Intent.ACTION_DIAL, uri), "Chiama")) ok("dial") else blocked()
             }
         } catch (e: Exception) {
             fail(e.message ?: "error")
@@ -178,9 +178,9 @@ class DeviceActions(private val ctx: Context, private val activity: () -> MainAc
         val uri = Uri.parse("https://api.whatsapp.com/send?phone=$n&text=" + Uri.encode(text))
         for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
             val i = Intent(Intent.ACTION_VIEW, uri).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (ctx.packageManager.getLaunchIntentForPackage(pkg) != null && launch(i)) return ok("opened")
+            if (ctx.packageManager.getLaunchIntentForPackage(pkg) != null && launch(i, "Apri WhatsApp")) return ok("opened")
         }
-        return if (launch(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) ok("opened") else blocked()
+        return if (launch(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Apri WhatsApp")) ok("opened") else blocked()
     }
 
     /** Chiamata o videochiamata WhatsApp a un contatto (per nome come in rubrica). */
@@ -201,7 +201,7 @@ class DeviceActions(private val ctx: Context, private val activity: () -> MainAc
             val i = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(Uri.parse("content://com.android.contacts/data/$id"), mime)
                 .setPackage("com.whatsapp")
-            return if (launch(i)) ok(shown) else blocked()
+            return if (launch(i, "Apri WhatsApp")) ok(shown) else blocked()
         }
     }
 
@@ -249,21 +249,33 @@ class DeviceActions(private val ctx: Context, private val activity: () -> MainAc
 
     fun launchApp(pkg: String): String {
         val i = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return fail("not_found")
-        return if (launch(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) ok() else blocked()
+        val label = try { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() } catch (e: Exception) { "l'app" }
+        return if (launch(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Apri $label")) ok() else blocked()
     }
 
     fun openUri(uri: String): String {
         val i = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return if (launch(i)) ok() else blocked()
+        val title = when {
+            uri.contains("instagram") || uri.contains("ig.me") -> "Apri Instagram"
+            uri.contains("t.me") -> "Apri Telegram"
+            uri.contains("navigation") || uri.contains("maps") -> "Apri il navigatore"
+            uri.contains("youtube") -> "Apri YouTube"
+            uri.startsWith("spotify") -> "Apri Spotify"
+            else -> "Apri"
+        }
+        return if (launch(i, title)) ok() else blocked()
     }
 
     /** True se Android ci lascia aprire altre schermate (app in primo piano o pannello Klark visibile). */
     private fun canStartActivities(): Boolean = KlarkBus.activityVisible || Settings.canDrawOverlays(ctx)
 
     /** Avvia un'altra app; se il telefono è bloccato e l'app è aperta chiede prima di sbloccarlo. */
-    private fun launch(i: Intent): Boolean {
+    private fun launch(i: Intent, title: String = "Klark"): Boolean {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (!canStartActivities()) return false
+        if (!canStartActivities()) {
+            notifyLaunch(i, title)
+            return false
+        }
         return try {
             val km = ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
             val act = activity()
@@ -271,16 +283,44 @@ class DeviceActions(private val ctx: Context, private val activity: () -> MainAc
                 act.runOnUiThread { act.dismissKeyguard { try { act.startActivity(i) } catch (e: Exception) { } } }
             } else {
                 ctx.startActivity(i)
+                // a telefono bloccato Android la apre solo dopo lo sblocco: lascio anche una notifica
+                if (km.isKeyguardLocked) notifyLaunch(i, title)
             }
             true
         } catch (e: ActivityNotFoundException) {
             false
         } catch (e: Exception) {
+            notifyLaunch(i, title)
             false
         }
     }
 
-    private fun blocked(): String = fail(if (canStartActivities()) "not_found" else "needs_overlay")
+    @Volatile private var lastNotified = false
+
+    /** Piano B: notifica da toccare per aprire l'app (sempre consentita da Android). */
+    private fun notifyLaunch(i: Intent, title: String) {
+        try {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            nm.createNotificationChannel(android.app.NotificationChannel("klark_alert", "Klark chiamato", android.app.NotificationManager.IMPORTANCE_HIGH))
+            val pi = android.app.PendingIntent.getActivity(
+                ctx, (System.currentTimeMillis() % 100000).toInt(), i,
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val n = androidx.core.app.NotificationCompat.Builder(ctx, "klark_alert")
+                .setSmallIcon(R.drawable.ic_stat_klark)
+                .setContentTitle(title)
+                .setContentText("Tocchi qui per aprire")
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setTimeoutAfter(60000)
+                .setContentIntent(pi)
+                .build()
+            nm.notify(99, n)
+            lastNotified = true
+        } catch (e: Exception) { }
+    }
+
+    private fun blocked(): String = fail(if (canStartActivities()) "not_found" else "notified")
 
     private fun simplify(s: String): String =
         Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
@@ -376,21 +416,46 @@ class DeviceActions(private val ctx: Context, private val activity: () -> MainAc
     }
 
     fun alarm(hour: Int, minutes: Int, label: String): String {
-        val i = Intent(AlarmClock.ACTION_SET_ALARM)
-            .putExtra(AlarmClock.EXTRA_HOUR, hour)
-            .putExtra(AlarmClock.EXTRA_MINUTES, minutes)
-            .putExtra(AlarmClock.EXTRA_MESSAGE, label)
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return if (launch(i)) ok() else fail(if (canStartActivities()) "no_clock" else "needs_overlay")
+        if (KlarkBus.activityVisible) {
+            val i = Intent(AlarmClock.ACTION_SET_ALARM)
+                .putExtra(AlarmClock.EXTRA_HOUR, hour)
+                .putExtra(AlarmClock.EXTRA_MINUTES, minutes)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                ctx.startActivity(i)
+                return ok("clock")
+            } catch (e: Exception) { }
+        }
+        // app chiusa o Orologio non disponibile: sveglia interna di Klark
+        val cal = java.util.Calendar.getInstance()
+        cal.set(java.util.Calendar.HOUR_OF_DAY, hour)
+        cal.set(java.util.Calendar.MINUTE, minutes)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        if (cal.timeInMillis <= System.currentTimeMillis()) cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        return if (KlarkAlarm.schedule(ctx, cal.timeInMillis, label.ifBlank { "Sveglia" })) ok("internal") else fail("error")
     }
 
     fun timer(seconds: Int, label: String): String {
-        val i = Intent(AlarmClock.ACTION_SET_TIMER)
-            .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-            .putExtra(AlarmClock.EXTRA_MESSAGE, label)
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return if (launch(i)) ok() else fail(if (canStartActivities()) "no_clock" else "needs_overlay")
+        if (KlarkBus.activityVisible) {
+            val i = Intent(AlarmClock.ACTION_SET_TIMER)
+                .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                ctx.startActivity(i)
+                return ok("clock")
+            } catch (e: Exception) { }
+        }
+        val at = System.currentTimeMillis() + seconds * 1000L
+        return if (KlarkAlarm.schedule(ctx, at, if (label.isBlank() || label == "Klark") "Timer scaduto" else label)) ok("internal") else fail("error")
+    }
+
+    fun stopAlarm(): String {
+        KlarkAlarm.stop(ctx)
+        return ok()
     }
 }

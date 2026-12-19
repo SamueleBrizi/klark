@@ -2,6 +2,7 @@
 // Gratis e senza IA esterna: Klark legge le fonti e riassume le prime frasi.
 
 import { extractText, summarize, sourceName } from '../brain/summarize.js';
+import { askAI, aiReady } from '../brain/ai.js';
 import { firstSentences, stripHtml, decodeEntities, stripMarker, FOLLOW_MARKER, isYes, isNo } from '../brain/text.js';
 
 const Q_RE =
@@ -85,7 +86,7 @@ async function webAnswer(q, api) {
       try {
         const html = await api.text(r.url);
         const sum = summarize(extractText(html), q);
-        return { ...r, sum };
+        return { ...r, sum, html: html.slice(0, 300000) };
       } catch (e) {
         return { ...r, sum: { text: '', score: 0 } };
       }
@@ -95,6 +96,18 @@ async function webAnswer(q, api) {
 
   // 2) sintesi degli estratti dei risultati (servono anche da confronto)
   const snip = summarize(results.map((r) => r.snippet).join('\n'), q, { max: 2 });
+
+  // Con il cervello IA: gli passo le frasi più utili trovate e gli chiedo di rispondere come una persona
+  if (aiReady(api)) {
+    const material = read
+      .filter((r) => r.sum.text)
+      .map((r) => `Da ${r.domain}: ${summarize(extractText(r.html || ''), q, { max: 6, maxChars: 700 }).text || r.sum.text}`)
+      .concat(results.slice(0, 4).map((r) => `Estratto ${r.domain}: ${r.snippet}`))
+      .join('\n');
+    const ans = await askAI(api, q, `Risultati trovati in rete adesso (usa solo questi per i fatti):\n${material}`);
+    const src = best || results[0];
+    if (ans) return { text: ans, source: src.domain || 'web', url: src.url };
+  }
 
   let pick;
   if (best && best.sum.score >= 0.5 && best.sum.score >= snip.score - 0.2) pick = { text: best.sum.text, domain: best.domain, url: best.url };

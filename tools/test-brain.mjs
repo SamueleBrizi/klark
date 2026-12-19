@@ -10,6 +10,9 @@ import { skills } from '../app/src/main/assets/web/js/skills/index.js';
 const calls = [];
 let online = true;
 let autoSend = true;
+let aiOn = false;
+let aiReply = '';
+let lastPrompt = '';
 
 const fakeGeo = (name, lat, lon) => JSON.stringify({ results: [{ name, latitude: lat, longitude: lon, country_code: 'IT' }] });
 const fakeForecast = JSON.stringify({
@@ -66,6 +69,7 @@ const platform = {
   isNative: true,
   online: () => online,
   autoSendEnabled: () => autoSend,
+  ai: { status: () => ({ installed: aiOn }), ask: async (prompt) => { lastPrompt = prompt; return { ok: true, text: aiReply + '<|im_end|> spazzatura' }; } },
   speak: async () => true,
   http,
   perms: { request: () => calls.push(['perms']) },
@@ -78,6 +82,7 @@ const platform = {
     waCall: rec('waCall'), clipboard: rec('clipboard'), armSend: rec('armSend'),
     findApp: async (n) => (/whatsapp/i.test(n) ? { ok: true, label: 'WhatsApp', pkg: 'com.whatsapp' } : { ok: false, msg: 'not_found' }),
     call: rec('call'), sms: rec('sms'), whatsapp: rec('whatsapp'), launchApp: rec('launchApp'), openUri: rec('openUri'),
+    stopAlarm: rec('stopAlarm'),
     volume: rec('volume'), media: rec('media'), torch: rec('torch'), battery: rec('battery'), alarm: rec('alarm'), timer: rec('timer'),
   },
 };
@@ -168,6 +173,18 @@ await t('com\'è finita la Roma l\'ultima partita', 'Roma-Atalanta è finita 2 a
 await t('classifica serie a', 'Inter 33.*In testa c\'è Inter');
 await t('in che posizione è la Juve in classifica', 'quarta.*28 punti');
 await t('quanto è alta la torre di Pisa', (r) => /56 metri/.test(r.say) && !/cookie/i.test(r.say) && r.show && /torrepisa/.test(r.show.url), 'legge la pagina e sintetizza la risposta (con fonte)');
+await t('che partite ci sono stasera in serie a', 'Juventus-Roma');
+await t('secondo te quali sono le vincenti?', (r) => /Juventus-Roma/.test(r.say) && /favorit|vantaggio|equilibrata/.test(r.say), 'pronostico ragionato senza IA');
+await t('perché?', 'cervello IA', 'senza IA: spiega come attivare il ragionamento');
+aiOn = true;
+aiReply = 'Secondo me la Juventus parte leggermente favorita: gioca in casa ed è un punto sopra la Roma in classifica.';
+await t('secondo te chi vince stasera?', (r) => /Juventus parte leggermente favorita/.test(r.say) && !/spazzatura/.test(r.say) && /Juventus \(casa\) 4° con 28 punti/.test(lastPrompt), 'con IA: ragiona sui dati di partite e classifica');
+aiReply = 'Perché la Juventus in casa ha un rendimento migliore e la Roma fuori fatica.';
+await t('perché?', (r) => /rendimento migliore/.test(r.say) && /Partite da pronosticare/.test(lastPrompt), 'con IA: il perché usa il contesto');
+aiReply = 'Bella domanda, signore. Io direi di sì, ma dipende da cosa cerca.';
+await t('mi conviene comprare una macchina elettrica', (r) => /Bella domanda/.test(r.say), 'con IA: conversazione libera invece di "non ho capito"');
+aiOn = false;
+await t('spegni la sveglia', (r, c) => c.some((x) => x[0] === 'stopAlarm'));
 await t('che tempo fa a Roma', 'Non trovo una località|Roma', 'Roma città resta meteo, non calcio');
 await t('lancia una moneta', 'testa|croce');
 // --- comandi per obiettivo ---

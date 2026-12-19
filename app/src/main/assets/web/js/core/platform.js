@@ -67,6 +67,7 @@ g.Klark.native = {
   onSpeakDone: (id) => settle(id, true),
   onTtsError: () => emit('ttsError'),
   onHttp: (id, json) => settle(id, J(json)),
+  onAi: (id, json) => settle(id, J(json)),
   onPermissions: (j) => emit('permissions', J(j)),
   onVisibility: (v) => emit('visibility', v),
   onBack: () => emit('back'),
@@ -130,6 +131,17 @@ function nativePlatform(N) {
       battery: async () => J(N.battery()),
       alarm: async (h, m, l) => J(N.alarm(h | 0, m | 0, l || 'Klark')),
       timer: async (s, l) => J(N.timer(s | 0, l || 'Klark')),
+      stopAlarm: async () => J(N.stopAlarm()),
+    },
+    ai: {
+      status: () => (N.aiStatus ? J(N.aiStatus()) : { installed: false }),
+      download: () => J(N.aiDownload()),
+      remove: () => N.aiDelete(),
+      ask(prompt) {
+        const { id, p } = waiter('a');
+        N.aiAsk(prompt, id);
+        return withTimeout(p, 90000, { ok: false, error: 'timeout' });
+      },
     },
     wake: {
       supported: true,
@@ -313,7 +325,9 @@ function browserPlatform() {
         timers.push(setTimeout(() => emit('timerDone', label), sec * 1000));
         return { ok: true, msg: 'browser' };
       },
+      stopAlarm: unsupported,
     },
+    ai: { status: () => ({ installed: false }), download: () => ({ ok: false }), remove: () => {}, ask: async () => ({ ok: false }) },
     wake: {
       supported: !!SR,
       start() { wakeOn = true; startWakeLoop(); },

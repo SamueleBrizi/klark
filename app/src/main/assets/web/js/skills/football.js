@@ -2,6 +2,7 @@
 // Dati gratuiti dal servizio pubblico di ESPN: Klark legge le squadre e gli orari e li dice a voce.
 
 import { stripMarker, FOLLOW_MARKER } from '../brain/text.js';
+import { askAI, aiReady } from '../brain/ai.js';
 
 const BASE = 'https://site.api.espn.com/apis';
 
@@ -148,7 +149,7 @@ export function parseStandings(j) {
     return s ? Number(s.value) : null;
   };
   return entries
-    .map((e, i) => ({ team: itName(e.team && (e.team.displayName || e.team.name)), raw: ((e.team && e.team.displayName) || '').toLowerCase(), points: stat(e, 'points'), rank: stat(e, 'rank') || i + 1 }))
+    .map((e, i) => ({ team: itName(e.team && (e.team.displayName || e.team.name)), raw: ((e.team && e.team.displayName) || '').toLowerCase(), points: stat(e, 'points'), played: stat(e, 'gamesPlayed'), rank: stat(e, 'rank') || i + 1 }))
     .sort((a, b) => a.rank - b.rank);
 }
 
@@ -161,14 +162,78 @@ function withArticle(key) {
 }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/**
+ * Pronostico ragionato: forza in classifica (punti a partita) + fattore campo.
+ * Con il cervello IA installato, il modello ragiona sugli stessi dati e lo dice con parole sue.
+ */
+async function predict(api, s, now) {
+  let from = addDays(now, typeof s.day === 'number' ? s.day : 0);
+  let ev = await scoreboard(api, s.league, from, from);
+  if (s.evening) ev = ev.filter((e) => e.date.getHours() >= 17 || e.state === 'in');
+  ev = ev.filter((e) => e.state !== 'post');
+  if (s.team) ev = ev.filter((e) => e.rawHome.includes(s.team) || e.rawAway.includes(s.team));
+  if (!ev.length) {
+    const ahead = (await scoreboard(api, s.league, addDays(from, 1), addDays(from, 8))).filter((e) => e.state === 'pre' && (!s.team || e.rawHome.includes(s.team) || e.rawAway.includes(s.team)));
+    if (!ahead.length) return { say: `Non trovo partite da pronosticare in ${s.leagueName}, {h}.` };
+    ev = ahead.filter((e) => sameDay(e.date, ahead[0].date));
+  }
+  let table = [];
+  try { table = parseStandings(await api.json(`${BASE}/v2/sports/soccer/${s.league}/standings`)); } catch (e) { table = []; }
+  const find = (raw, name) => table.find((x) => x.raw === raw || x.raw.includes(raw) || raw.includes(x.raw) || x.team === name);
+  const lines = [];
+  const facts = [];
+  for (const e of ev.slice(0, 6)) {
+    const H = find(e.rawHome, e.home);
+    const A = find(e.rawAway, e.away);
+    const g = (x) => (x && x.played ? x.played : Math.max(1, table.length ? 15 : 1));
+    if (!H || !A || H.points == null || A.points == null) {
+      lines.push(`${e.home}-${e.away}: non ho abbastanza dati, la darei aperta`);
+      continue;
+    }
+    const diff = H.points / g(H) - A.points / g(A) + 0.3; // 0,3 punti a partita = fattore campo
+    let verdict;
+    if (diff > 0.7) verdict = `vedo favorito ${e.home}, che è ${H.rank}° e gioca in casa`;
+    else if (diff > 0.3) verdict = `leggero vantaggio ${e.home}, anche per il fattore campo`;
+    else if (diff > -0.15) verdict = `partita equilibrata, ci sta anche il pareggio`;
+    else if (diff > -0.6) verdict = `leggero vantaggio ${e.away}, nonostante giochi fuori`;
+    else verdict = `vedo favorito ${e.away}, che è ${A.rank}° in classifica`;
+    lines.push(`${e.home}-${e.away}: ${verdict}`);
+    facts.push(`${e.home} (casa) ${H.rank}° con ${H.points} punti contro ${e.away} ${A.rank}° con ${A.points} punti`);
+  }
+  const extra = `Partite da pronosticare in ${s.leagueName}: ${facts.join('; ')}. Analisi: ${lines.join('; ')}.`;
+  const lastP = { intent: 'football', slots: { ...s, kind: 'predict' }, extra };
+  if (aiReady(api) && facts.length) {
+    const ans = await askAI(api, 'Dammi il tuo pronostico ragionato su queste partite, in breve.', extra);
+    if (ans) return { say: ans, show: SOURCE, last: lastP, expect: true };
+  }
+  return {
+    say: `Ecco come la vedo, {h}. ${lines.join('. ')}. Ovviamente è un pronostico basato su classifica e fattore campo, non una certezza.`,
+    show: SOURCE,
+    last: lastP,
+    expect: true,
+  };
+}
+
 const SOURCE = { source: 'ESPN · dati partite', url: 'https://www.espn.com/soccer/' };
 
 export default {
   id: 'football',
 
-  match(u) {
+  match(u, api) {
     const t = u.text;
-    const team = findTeam(t);
+    const team0 = findTeam(t);
+    const last = api && api.ctx && api.ctx.getLast();
+    const predict = /\b(pronostic\w*|chi vince\w*|chi vincera|chi la vince|vincitric\w*|vincent\w*|favorit\w*|come finira\w*|come finiranno|chi passa|chi e favorit\w*|su chi punt\w*|schedina)\b/.test(t) ||
+      (/\bsecondo te\b/.test(t) && /\b(vinc\w*|finisc\w*|finira\w*|partit\w*|perde\w*)\b/.test(t));
+    if (predict && (team0 || findLeague(t) || SOCCER_CTX.test(t) || (last && last.intent === 'football'))) {
+      const ls = last && last.intent === 'football' ? last.slots : {};
+      const league = findLeague(t) || LEAGUES.find((l) => l.id === ls.league) || DEFAULT_LEAGUE;
+      let day = ls.day != null ? ls.day : 0;
+      if (/\bdomani\b/.test(t)) day = 1;
+      else if (/\b(oggi|stasera)\b/.test(t)) day = 0;
+      return { score: 0.95, intent: 'predict', slots: { league: league.id, leagueName: league.name, day, evening: /\bstasera\b/.test(t) || !!ls.evening, team: team0 && team0.match } };
+    }
+    const team = team0;
     const league = findLeague(t);
     const ctx = SOCCER_CTX.test(t);
     if (!ctx && !(league && /\b(oggi|stasera|domani|stanotte)\b/.test(t))) return null;
@@ -235,7 +300,9 @@ export default {
         const list = ev.slice(0, 8);
         let say = `${when} in ${s.leagueName}: ${speakFixtures(list)}.`;
         if (ev.length > 8) say += ` E altre ${ev.length - 8} partite.`;
-        return { say, show: { ...SOURCE, list: list.map((e) => describe(e)) }, last: last('fixtures') };
+        const lf = last('fixtures');
+        lf.extra = `Partite ${when.toLowerCase()} in ${s.leagueName}: ` + list.map((e) => describe(e)).join('; ');
+        return { say, show: { ...SOURCE, list: list.map((e) => describe(e)) }, last: lf };
       }
 
       if (m.intent === 'teamNext' || m.intent === 'teamResult') {
@@ -259,6 +326,8 @@ export default {
         if (!done) return { say: `Non trovo partite giocate di recente ${withArticle(s.teamLabel).replace(/^il /, 'dal ').replace(/^la /, 'dalla ').replace(/^l'/, "dall'")}, {h}.`, show: SOURCE };
         return { say: `${dayWord(done.date).replace(/^./, (c) => c.toUpperCase())}, ${describe(done)}, in ${done.league}.`, show: SOURCE, last: last('teamResult') };
       }
+
+      if (m.intent === 'predict') return predict(api, s, now);
 
       if (m.intent === 'standings' || m.intent === 'teamRank') {
         const j = await api.json(`${BASE}/v2/sports/soccer/${s.league}/standings`);
