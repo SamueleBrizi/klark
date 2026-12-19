@@ -76,7 +76,7 @@ class WakeWordService : Service(), RecognitionListener {
             setReferenceCounted(false)
             acquire()
         }
-        try { brain = ServiceBrain(this) } catch (e: Exception) { brain = null }
+        KlarkLog.add("Servizio di ascolto avviato")
         loadModel()
     }
 
@@ -86,6 +86,7 @@ class WakeWordService : Service(), RecognitionListener {
     }
 
     override fun onDestroy() {
+        KlarkLog.add("Servizio di ascolto fermato")
         closeAudio()
         try { brain?.destroy() } catch (e: Exception) { }
         brain = null
@@ -162,10 +163,35 @@ class WakeWordService : Service(), RecognitionListener {
             ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(text), type)
             true
         } catch (e: Exception) {
+            KlarkLog.add("Android ha bloccato il riavvio in background: " + (e.message ?: ""))
             KlarkBus.state("errore: apra Klark per riattivare l'ascolto")
+            postRestartNotice()
             stopSelf()
             false
         }
+    }
+
+    private fun postRestartNotice() {
+        try {
+            val pi = PendingIntent.getActivity(
+                this, 2,
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val n = NotificationCompat.Builder(this, CHANNEL_ALERT)
+                .setSmallIcon(R.drawable.ic_stat_klark)
+                .setContentTitle("Klark si è fermato")
+                .setContentText("Tocchi qui per riattivare l'ascolto")
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build()
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(ALERT_ID + 1, n)
+        } catch (e: Exception) { }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        KlarkLog.add("App chiusa dalle recenti: il servizio resta attivo")
+        super.onTaskRemoved(rootIntent)
     }
 
     private fun updateNotification() {
@@ -187,6 +213,7 @@ class WakeWordService : Service(), RecognitionListener {
         StorageService.unpack(this, "model-it", "model",
             { m ->
                 model = m
+                KlarkLog.add("Modello vocale caricato, parole: " + KlarkPrefs.wakeWords(this).joinToString(", "))
                 startWake()
             },
             { e ->
@@ -194,6 +221,20 @@ class WakeWordService : Service(), RecognitionListener {
                 KlarkBus.state("errore modello: " + (e.message ?: ""))
                 updateNotification()
             })
+    }
+
+    /** Il cervello vocale (pagina nascosta) si crea solo dopo che il microfono è già in ascolto. */
+    private fun ensureBrain(): ServiceBrain? {
+        if (brain == null) {
+            try {
+                brain = ServiceBrain(this)
+                KlarkLog.add("Cervello vocale pronto")
+            } catch (t: Throwable) {
+                KlarkLog.add("Cervello vocale non disponibile: " + t.javaClass.simpleName + " " + (t.message ?: ""))
+                brain = null
+            }
+        }
+        return brain
     }
 
     private fun openRecognizer(grammar: String?): Boolean {
@@ -224,6 +265,7 @@ class WakeWordService : Service(), RecognitionListener {
             sessionActive = false
             KlarkBus.state("listening")
             updateNotification()
+            if (brain == null) main.postDelayed({ ensureBrain() }, 1500)
         }
     }
 
@@ -246,14 +288,25 @@ class WakeWordService : Service(), RecognitionListener {
         return am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION
     }
 
-    private fun check(text: String) {
+    private var lastLogged = ""
+
+    private fun check(text: String, final: Boolean) {
         if (text.isBlank() || inCall()) return
-        val words = text.lowercase().split(" ")
-        if (words.any { it != "[unk]" && it in triggers }) triggerWake()
+        val words = text.lowercase().split(" ").filter { it.isNotBlank() }
+        val real = words.filter { it != "[unk]" }
+        if (real.isNotEmpty()) {
+            KlarkLog.lastHeard = text
+            KlarkBus.heard(text)
+            if (final && text != lastLogged) {
+                lastLogged = text
+                KlarkLog.add("Sentito: $text")
+            }
+        }
+        if (real.any { it in triggers }) triggerWake()
     }
 
     override fun onPartialResult(hypothesis: String?) {
-        if (mode == "listening" && onPartial) check(parse(hypothesis, "partial"))
+        if (mode == "listening" && onPartial) check(parse(hypothesis, "partial"), false)
     }
 
     override fun onResult(hypothesis: String?) {
@@ -269,11 +322,12 @@ class WakeWordService : Service(), RecognitionListener {
         if (mode == "calibrating") {
             if (text.isNotBlank()) KlarkBus.calibration(text)
         } else if (mode == "listening") {
-            check(text)
+            check(text, true)
         }
     }
 
     override fun onError(exception: Exception?) {
+        KlarkLog.add("Errore microfono: " + (exception?.message ?: "sconosciuto"))
         KlarkBus.state("errore: " + (exception?.message ?: "sconosciuto"))
         main.postDelayed({ if (mode == "listening") startWake() }, 2000)
     }
@@ -286,20 +340,27 @@ class WakeWordService : Service(), RecognitionListener {
         val now = SystemClock.elapsedRealtime()
         if (now - lastWake < 2500) return
         lastWake = now
+        KlarkLog.add("ATTIVATO (app aperta: ${KlarkBus.activityVisible})")
         closeAudio()
         mode = "paused"
         KlarkBus.state("awake")
         updateNotification()
         beep()
         val cb = KlarkBus.onWake
-        val b = brain
+        val b = if (KlarkBus.activityVisible && cb != null) null else ensureBrain()
         when {
             KlarkBus.activityVisible && cb != null -> cb()   // app aperta: parla lì
             b != null -> b.startSession()                     // app chiusa: conversazione solo vocale
             else -> launchUi()
         }
-        // Se la schermata non prende la conversazione entro 12 secondi, torno ad ascoltare.
-        main.postDelayed({ if (mode == "paused" && !sessionActive) startWake() }, 12000)
+        // Se la conversazione non parte entro 5 secondi: notifica di riserva e torno ad ascoltare.
+        main.postDelayed({
+            if (mode == "paused" && !sessionActive) {
+                KlarkLog.add("La conversazione non è partita: uso la notifica di riserva")
+                launchUi()
+                startWake()
+            }
+        }, 5000)
     }
 
     private fun beep() {

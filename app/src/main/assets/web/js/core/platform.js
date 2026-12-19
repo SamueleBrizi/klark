@@ -54,6 +54,7 @@ g.Klark.native = {
   onWake: (bg) => emit('wake', !!bg),
   onWakeState: (s) => emit('wakeState', s),
   onCalibration: (t) => emit('calibration', t),
+  onHeard: (t) => emit('heard', t),
   onListenState: (s) => emit('listenState', s),
   onListenPartial: (t) => emit('partial', t),
   onListenResult: (t) => {
@@ -140,6 +141,8 @@ function nativePlatform(N) {
       calibrateStart: () => N.calibrateStart(),
       calibrateStop: () => N.calibrateStop(),
     },
+    diagnostics: () => (N.diagnostics ? J(N.diagnostics()) : null),
+    restartWake: () => N.restartWake && N.restartWake(),
     perms: {
       status: () => J(N.permissions()),
       request: () => N.requestPermissions(),
@@ -317,6 +320,8 @@ function browserPlatform() {
       calibrateStart: () => {},
       calibrateStop: () => {},
     },
+    diagnostics: () => null,
+    restartWake: () => {},
     perms: {
       status: () => ({ browser: true }),
       request: () => {},

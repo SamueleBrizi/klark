@@ -27,6 +27,19 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     ].join('');
   }
 
+  function diagSection() {
+    const d = P.diagnostics() || {};
+    const esc = (x) => String(x || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    const lines = (d.lines || []).slice(-15).reverse().map(esc).join('<br>');
+    return `<section class="sec"><h3>DIAGNOSTICA</h3>
+      ${row('Servizio di ascolto', d.service ? 'Attivo · stato: ' + esc(d.state) : 'Spento', `<button class="btn" id="diag-restart">RIAVVIA</button>`)}
+      ${row('Ultima cosa sentita', `<span id="diag-heard">${esc(d.lastHeard) || '—'}</span>`, '')}
+      ${row('Parole che mi attivano', esc((d.words || []).join(', ')), `<button class="btn" id="diag-copy">COPIA LOG</button>`)}
+      <div class="note-box" style="font-family:var(--mono);font-size:11px;border-left-color:var(--cyan)">${lines || 'Nessun evento registrato.'}</div>
+      ${d.crash ? `<div class="note-box" style="font-family:var(--mono);font-size:10.5px;border-left-color:var(--red)">Ultimo errore grave:<br>${esc(d.crash).slice(0, 600)}</div>` : ''}
+    </section>`;
+  }
+
   function voiceOptions() {
     const vs = P.voices() || [];
     if (!vs.length) return '<option value="">Predefinita</option>';
@@ -79,6 +92,8 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
         ${row('Cancella note', 'Tutto ciò che ha chiesto di ricordare', `<button class="btn danger" id="notes-clear">CANCELLA</button>`)}
       </section>
 
+      ${P.isNative ? diagSection() : ''}
+
       <section class="sec"><h3>INFO</h3>
         <div class="note-box">Klark funziona senza costi e senza IA a pagamento: capisce i comandi con regole locali e cerca le risposte su Wikipedia, motori di ricerca e servizi meteo gratuiti. La parola «Klark» viene riconosciuta offline sul telefono.</div>
       </section>`;
@@ -120,6 +135,10 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     q('log-clear').addEventListener('click', () => { if (confirm('Cancellare tutta la cronologia delle conversazioni?')) { store.clearLog(); render(); } });
     q('notes-clear').addEventListener('click', () => { if (confirm('Cancellare tutte le note?')) { store.clearNotes(); render(); } });
     if (q('calib-start')) bindCalibration();
+    if (q('diag-restart')) q('diag-restart').addEventListener('click', () => { P.restartWake(); hud.toast('Riavvio l’ascolto…'); setTimeout(render, 2500); });
+    if (q('diag-copy')) q('diag-copy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(JSON.stringify(P.diagnostics(), null, 1)); hud.toast('Log copiato: incollalo nella chat con Claude'); } catch (e) { hud.toast('Copia non riuscita'); }
+    });
   }
 
   // ---------- Calibrazione ----------
@@ -175,6 +194,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
       el.textContent += '  →  userò: ' + pickWords().join(', ');
     }
   });
+  on('heard', (t) => { const el = document.getElementById('diag-heard'); if (el) el.textContent = t; });
   on('permissions', () => { if (document.getElementById('panel-settings').classList.contains('open')) render(); });
 
   return { render };

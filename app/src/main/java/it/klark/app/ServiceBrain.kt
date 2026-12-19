@@ -63,12 +63,20 @@ class ServiceBrain(private val service: WakeWordService) : BridgeHost {
         w.addJavascriptInterface(KlarkBridge(this), "KlarkNative")
         w.loadUrl("https://appassets.androidplatform.net/assets/web/overlay.html")
         web = w
+        main.post { overlay.attachHidden(w) }
+        if (!android.provider.Settings.canDrawOverlays(service)) {
+            KlarkLog.add("ATTENZIONE: manca 'Mostra sopra altre app', ad app chiusa la conversazione può non partire")
+        }
     }
 
     /** Chiamato quando senti "Klark" e l'app non è in primo piano. */
     fun startSession() {
         main.post {
-            web?.let { overlay.show(it) }
+            web?.let {
+                it.onResume()
+                it.resumeTimers()
+                overlay.show(it)
+            }
             if (ready) js("Klark.native.onWake(true)") else pendingWake = true
         }
     }
@@ -78,6 +86,7 @@ class ServiceBrain(private val service: WakeWordService) : BridgeHost {
     }
 
     override fun onPageReady() {
+        KlarkLog.add("Pagina del cervello vocale caricata")
         ready = true
         if (pendingWake) {
             pendingWake = false
@@ -102,7 +111,7 @@ class ServiceBrain(private val service: WakeWordService) : BridgeHost {
     }
 
     fun destroy() {
-        overlay.hide()
+        overlay.destroy()
         voice.shutdown()
         web?.destroy()
         web = null

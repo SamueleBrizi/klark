@@ -11,8 +11,14 @@ object KlarkBus {
     var onWake: (() -> Unit)? = null
     var onState: ((String) -> Unit)? = null
     var onCalibration: ((String) -> Unit)? = null
+    var onHeard: ((String) -> Unit)? = null
+
+    fun heard(text: String) {
+        onHeard?.invoke(text)
+    }
 
     fun state(s: String) {
+        if (s != lastState) KlarkLog.add("Stato: $s")
         lastState = s
         onState?.invoke(s)
     }
@@ -43,7 +49,7 @@ object KlarkPrefs {
         sp(c).edit().putString("wake_words", json).apply()
     }
 
-    fun wakeOnPartial(c: Context): Boolean = sp(c).getBoolean("wake_partial", false)
+    fun wakeOnPartial(c: Context): Boolean = sp(c).getBoolean("wake_partial", true)
 
     fun setWakeOnPartial(c: Context, v: Boolean) {
         sp(c).edit().putBoolean("wake_partial", v).apply()

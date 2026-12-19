@@ -77,6 +77,7 @@ class MainActivity : Activity(), BridgeHost {
         KlarkBus.onWake = { triggerWakeInPage(false) }
         KlarkBus.onState = { s -> js("window.Klark&&Klark.native.onWakeState(" + JSONObject.quote(s) + ")") }
         KlarkBus.onCalibration = { t -> js("window.Klark&&Klark.native.onCalibration(" + JSONObject.quote(t) + ")") }
+        KlarkBus.onHeard = { t -> js("window.Klark&&Klark.native.onHeard(" + JSONObject.quote(t) + ")") }
 
         handleIntent(intent)
         web.loadUrl("https://appassets.androidplatform.net/assets/web/index.html")
@@ -167,6 +168,7 @@ class MainActivity : Activity(), BridgeHost {
         KlarkBus.onWake = null
         KlarkBus.onState = null
         KlarkBus.onCalibration = null
+        KlarkBus.onHeard = null
         voice.shutdown()
         web.destroy()
         super.onDestroy()

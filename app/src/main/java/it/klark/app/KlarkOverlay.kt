@@ -19,36 +19,70 @@ class KlarkOverlay(private val ctx: Context) {
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var container: FrameLayout? = null
     private var params: WindowManager.LayoutParams? = null
+    private var panel = false
 
-    val isShowing: Boolean get() = container != null
+    val isShowing: Boolean get() = panel
 
-    fun show(web: WebView) {
-        if (container != null) return
-        if (!Settings.canDrawOverlays(ctx)) return
-        val c = FrameLayout(ctx)
-        (web.parent as? ViewGroup)?.removeView(web)
-        c.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val height = (ctx.resources.displayMetrics.density * 210).toInt()
-        val p = WindowManager.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            height,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-            PixelFormat.TRANSLUCENT
-        )
+    private fun baseParams(w: Int, h: Int, touchable: Boolean): WindowManager.LayoutParams {
+        var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        if (!touchable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val p = WindowManager.LayoutParams(w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT)
         p.gravity = Gravity.BOTTOM
+        return p
+    }
+
+    /**
+     * Tiene la pagina del cervello sempre "agganciata" a una finestra invisibile di 1 pixel:
+     * così Android non la congela quando l'app è chiusa e Klark risponde subito.
+     */
+    fun attachHidden(web: WebView) {
+        if (!Settings.canDrawOverlays(ctx)) return
+        val c = container ?: FrameLayout(ctx).also { fc ->
+            (web.parent as? ViewGroup)?.removeView(web)
+            fc.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        val p = baseParams(1, 1, false)
+        p.alpha = 0f
         try {
-            wm.addView(c, p)
+            if (container == null) wm.addView(c, p) else wm.updateViewLayout(c, p)
             container = c
             params = p
+            panel = false
         } catch (e: Exception) {
-            c.removeView(web)
+            KlarkLog.add("Finestra nascosta non disponibile: " + (e.message ?: ""))
         }
     }
 
+    /** Mostra il pannellino in basso durante la conversazione. */
+    fun show(web: WebView) {
+        if (!Settings.canDrawOverlays(ctx)) return
+        if (container == null) attachHidden(web)
+        val c = container ?: return
+        val height = (ctx.resources.displayMetrics.density * 210).toInt()
+        val p = baseParams(ViewGroup.LayoutParams.MATCH_PARENT, height, true)
+        try {
+            wm.updateViewLayout(c, p)
+            params = p
+            panel = true
+        } catch (e: Exception) { }
+    }
+
+    /** Nasconde il pannello ma lascia la pagina viva. */
     fun hide() {
+        val c = container ?: return
+        if (!panel) return
+        val p = baseParams(1, 1, false)
+        p.alpha = 0f
+        try {
+            wm.updateViewLayout(c, p)
+            params = p
+            panel = false
+        } catch (e: Exception) { }
+    }
+
+    fun destroy() {
         val c = container ?: return
         try { wm.removeView(c) } catch (e: Exception) { }
         c.removeAllViews()

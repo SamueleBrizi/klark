@@ -70,6 +70,19 @@ class KlarkBridge(private val h: BridgeHost) {
     @JavascriptInterface fun calibrateStart() = ui { WakeWordService.instance?.startCalibration() }
     @JavascriptInterface fun calibrateStop() = ui { WakeWordService.instance?.resumeWake() }
 
+    // ---------- Diagnostica ----------
+    @JavascriptInterface fun diagnostics(): String =
+        KlarkLog.json()
+            .put("service", WakeWordService.instance != null)
+            .put("state", if (WakeWordService.instance == null) "off" else KlarkBus.lastState)
+            .put("words", JSONArray(KlarkPrefs.wakeWords(ctx)))
+            .toString()
+    @JavascriptInterface fun restartWake() = ui {
+        KlarkLog.add("Riavvio ascolto richiesto")
+        WakeWordService.stop(ctx)
+        main.postDelayed({ try { WakeWordService.start(ctx) } catch (e: Exception) { KlarkLog.add("Riavvio fallito: " + e.message) } }, 800)
+    }
+
     // ---------- Permessi ----------
     @JavascriptInterface fun permissions(): String = h.device.permissionStatus()
     @JavascriptInterface fun requestPermissions() = ui { h.requestPermissions() }

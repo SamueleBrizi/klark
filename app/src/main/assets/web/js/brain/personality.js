@@ -2,7 +2,7 @@
 // {h} viene sostituito con l'appellativo scelto ("signore", oppure il nome dell'utente).
 
 export const LINES = {
-  wake: ['Sì, {h}?', 'Eccomi, {h}.', 'Mi dica, {h}.', 'A sua disposizione.', 'In ascolto, {h}.'],
+  wake: ['Sì?', 'Dica.', 'Sì, {h}?', 'Eccomi.', 'Mi dica.'],
   ack: ['Subito, {h}.', 'Certamente.', 'Come desidera, {h}.', 'Provvedo subito.', 'Sarà fatto.'],
   done: ['Fatto, {h}.', 'Eseguito.', 'Fatto.', 'Tutto sistemato, {h}.'],
   notUnderstood: [
