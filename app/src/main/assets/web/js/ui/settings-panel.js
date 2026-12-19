@@ -1,0 +1,181 @@
+// Pannello SISTEMA: permessi, parola di attivazione (con calibrazione), voce, messaggi, memoria.
+
+import { on } from '../core/platform.js';
+
+const COMMON = new Set('e il la lo i gli le un una uno di a da in con su per che non si no ma o ho ha sono chi cosa ci mi ti'.split(' '));
+
+export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
+  const body = document.getElementById('settings-body');
+  const s = store.settings;
+  const P = platform;
+
+  const sw = (key, checked) => `<label class="switch"><input type="checkbox" data-key="${key}" ${checked ? 'checked' : ''}><span></span></label>`;
+  const row = (title, sub, ctrl) => `<div class="row"><div class="lbl"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${ctrl}</div>`;
+
+  function permRows() {
+    if (!P.isNative) {
+      return `<div class="note-box">Stai usando la versione browser: funziona solo con la pagina aperta. Per l'ascolto a schermo spento, chiamate dirette e SMS serve l'app Android di Klark.</div>`;
+    }
+    const st = P.perms.status() || {};
+    const b = (ok, label, action) => (ok ? `<span class="btn done">ATTIVO</span>` : `<button class="btn" data-perm="${action}">${label}</button>`);
+    return [
+      row('Microfono, telefono, SMS, contatti', 'Per ascoltare, chiamare e scrivere ai contatti', b(st.mic && st.phone && st.sms && st.contacts, 'CONCEDI', 'runtime')),
+      row('Notifiche', 'Mostra che Klark è in ascolto', b(st.notifications, 'CONCEDI', 'runtime')),
+      row('Mostra sopra altre app', 'Serve per accendere lo schermo quando dice «Klark»', b(st.overlay, 'APRI', 'overlay')),
+      row('Batteria senza limiti', 'Evita che il telefono spenga Klark in background', b(st.battery, 'APRI', 'battery')),
+      row('App assistente predefinita', 'Facoltativo: tenendo premuto il tasto laterale si apre Klark', `<button class="btn" data-perm="assistant">APRI</button>`),
+    ].join('');
+  }
+
+  function voiceOptions() {
+    const vs = P.voices() || [];
+    if (!vs.length) return '<option value="">Predefinita</option>';
+    return ['<option value="">Predefinita</option>']
+      .concat(vs.map((v) => `<option value="${v.name}" ${v.name === s.voice ? 'selected' : ''}>${v.name}${v.network ? ' (online)' : ''}</option>`))
+      .join('');
+  }
+
+  function render() {
+    const words = P.wake.getWords().join(', ');
+    body.innerHTML = `
+      <section class="sec"><h3>STATO SISTEMI</h3>${permRows()}</section>
+
+      <section class="sec"><h3>ATTIVAZIONE VOCALE</h3>
+        ${row('Ascolto sempre attivo', P.isNative ? 'Risponde a «Klark» anche a schermo spento e senza internet' : 'Ascolta «Klark» finché la pagina è aperta', sw('wakeEnabled', s.wakeEnabled))}
+        ${P.isNative ? row('Reattività alta', 'Si attiva prima, ma con più falsi allarmi', `<label class="switch"><input type="checkbox" id="wake-high" ${P.wake.getHigh() ? 'checked' : ''}><span></span></label>`) : ''}
+        ${P.isNative ? row('Parole che mi attivano', 'Separate da virgola', `<input type="text" id="wake-words" value="${words}">`) : ''}
+        ${P.isNative ? row('Calibra la parola «Klark»', 'Consigliato al primo avvio: impara come pronuncia il mio nome', `<button class="btn solid" id="calib-start">CALIBRA</button>`) : ''}
+        <div class="calib" id="calib">
+          <p>Dica <b>«Klark»</b> quattro volte, con una pausa di un secondo tra una e l'altra.</p>
+          <div class="heard" id="calib-heard">In ascolto…</div>
+          <div class="actions"><button class="btn solid" id="calib-save" disabled>SALVA</button><button class="btn" id="calib-retry">RIPROVA</button><button class="btn danger" id="calib-cancel">ANNULLA</button></div>
+        </div>
+      </section>
+
+      <section class="sec"><h3>IDENTITÀ</h3>
+        ${row('Come la chiamo', 'Es. signore, oppure il suo nome', `<input type="text" data-key="honorific" value="${s.honorific || ''}">`)}
+        ${row('Il suo nome', '', `<input type="text" data-key="userName" value="${s.userName || ''}">`)}
+        ${row('Città predefinita', 'Per il meteo senza specificare la città', `<input type="text" data-key="city" value="${s.city || ''}">`)}
+      </section>
+
+      <section class="sec"><h3>VOCE</h3>
+        ${row('Voce', 'Le voci maschili hanno spesso it-x-itc o itd nel nome', `<select data-key="voice">${voiceOptions()}</select>`)}
+        ${row('Velocità', '', `<input type="range" min="0.6" max="1.8" step="0.05" data-key="rate" value="${s.rate}">`)}
+        ${row('Tono', '', `<input type="range" min="0.5" max="1.6" step="0.05" data-key="pitch" value="${s.pitch}">`)}
+        ${row('Prova voce', '', `<button class="btn" id="voice-test">ASCOLTA</button>`)}
+        ${row('Risponde «Sì, signore?»', 'Quando lo chiama per nome', sw('greetOnWake', s.greetOnWake))}
+        ${row('Conversazione continua', 'Dopo ogni risposta resta in ascolto per un seguito', sw('continuous', s.continuous))}
+      </section>
+
+      <section class="sec"><h3>MESSAGGI E MUSICA</h3>
+        ${row('Messaggi con', '', `<select data-key="msgChannel"><option value="sms" ${s.msgChannel === 'sms' ? 'selected' : ''}>SMS (invio diretto)</option><option value="whatsapp" ${s.msgChannel === 'whatsapp' ? 'selected' : ''}>WhatsApp</option></select>`)}
+        ${row('Chiedi conferma prima di inviare', 'Evita messaggi alla persona sbagliata', sw('confirmMessages', s.confirmMessages))}
+        ${row('Musica con', '', `<select data-key="musicService"><option value="youtube" ${s.musicService === 'youtube' ? 'selected' : ''}>YouTube</option><option value="ytmusic" ${s.musicService === 'ytmusic' ? 'selected' : ''}>YouTube Music</option><option value="spotify" ${s.musicService === 'spotify' ? 'selected' : ''}>Spotify</option></select>`)}
+      </section>
+
+      <section class="sec"><h3>MEMORIA</h3>
+        ${row('Note salvate', `${store.data.notes.length} note · ${store.data.log.length} messaggi in cronologia`, `<button class="btn" id="mem-export">COPIA</button>`)}
+        ${row('Cancella cronologia', 'Le conversazioni salvate', `<button class="btn danger" id="log-clear">CANCELLA</button>`)}
+        ${row('Cancella note', 'Tutto ciò che ha chiesto di ricordare', `<button class="btn danger" id="notes-clear">CANCELLA</button>`)}
+      </section>
+
+      <section class="sec"><h3>INFO</h3>
+        <div class="note-box">Klark funziona senza costi e senza IA a pagamento: capisce i comandi con regole locali e cerca le risposte su Wikipedia, motori di ricerca e servizi meteo gratuiti. La parola «Klark» viene riconosciuta offline sul telefono.</div>
+      </section>`;
+    bind();
+  }
+
+  function bind() {
+    body.querySelectorAll('[data-key]').forEach((el) => {
+      const key = el.dataset.key;
+      const evt = el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : el.type === 'range' ? 'change' : 'change';
+      el.addEventListener(evt, () => {
+        let v = el.type === 'checkbox' ? el.checked : el.value;
+        if (el.type === 'range') v = parseFloat(v);
+        if (key === 'honorific' && !v) v = 'signore';
+        store.set(key, v);
+        if (key === 'voice') P.setVoice(v);
+        if (key === 'wakeEnabled') onWakeToggle(v);
+      });
+    });
+    body.querySelectorAll('[data-perm]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const a = b.dataset.perm;
+        if (a === 'runtime') P.perms.request();
+        else P.perms.open(a);
+      })
+    );
+    const q = (id) => document.getElementById(id);
+    if (q('wake-high')) q('wake-high').addEventListener('change', (e) => P.wake.setHigh(e.target.checked));
+    if (q('wake-words')) {
+      q('wake-words').addEventListener('change', (e) => {
+        const arr = e.target.value.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+        if (arr.length) { P.wake.setWords(arr); hud.toast('Parole di attivazione aggiornate'); }
+      });
+    }
+    q('voice-test').addEventListener('click', () => P.speak(`Buongiorno, ${s.honorific || 'signore'}. Tutti i sistemi sono operativi.`, { rate: s.rate, pitch: s.pitch }));
+    q('mem-export').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(store.exportJSON()); hud.toast('Memoria copiata negli appunti'); } catch (e) { hud.toast('Copia non riuscita'); }
+    });
+    q('log-clear').addEventListener('click', () => { if (confirm('Cancellare tutta la cronologia delle conversazioni?')) { store.clearLog(); render(); } });
+    q('notes-clear').addEventListener('click', () => { if (confirm('Cancellare tutte le note?')) { store.clearNotes(); render(); } });
+    if (q('calib-start')) bindCalibration();
+  }
+
+  // ---------- Calibrazione ----------
+  let heard = [];
+  let calibTimer = null;
+  function bindCalibration() {
+    const q = (id) => document.getElementById(id);
+    const box = q('calib');
+    const start = () => {
+      heard = [];
+      box.classList.add('on');
+      q('calib-heard').textContent = 'In ascolto…';
+      q('calib-save').disabled = true;
+      P.wake.calibrateStart();
+      clearTimeout(calibTimer);
+      calibTimer = setTimeout(stop, 15000);
+    };
+    const stop = () => {
+      clearTimeout(calibTimer);
+      P.wake.calibrateStop();
+      if (!heard.length) q('calib-heard').textContent = 'Non ho sentito nulla. Riprovi più vicino al telefono.';
+    };
+    q('calib-start').addEventListener('click', start);
+    q('calib-retry').addEventListener('click', start);
+    q('calib-cancel').addEventListener('click', () => { stop(); box.classList.remove('on'); });
+    q('calib-save').addEventListener('click', () => {
+      const words = pickWords();
+      const final = Array.from(new Set(['klark', ...words]));
+      P.wake.setWords(final);
+      stop();
+      box.classList.remove('on');
+      hud.toast('Calibrazione salvata: ' + final.join(', '));
+      render();
+    });
+  }
+  function pickWords() {
+    const count = {};
+    heard.forEach((t) => t.split(/\s+/).forEach((w) => { if (w && !COMMON.has(w)) count[w] = (count[w] || 0) + 1; }));
+    const sorted = Object.entries(count).sort((a, b) => b[1] - a[1]);
+    const strong = sorted.filter(([, n]) => n >= 2).map(([w]) => w);
+    return (strong.length ? strong : sorted.slice(0, 2).map(([w]) => w)).slice(0, 4);
+  }
+  on('calibration', (t) => {
+    const el = document.getElementById('calib-heard');
+    if (!el) return;
+    heard.push(t.toLowerCase());
+    el.textContent = 'Ho sentito: ' + heard.join(' · ');
+    const save = document.getElementById('calib-save');
+    if (save) save.disabled = false;
+    if (heard.length >= 4) {
+      clearTimeout(calibTimer);
+      P.wake.calibrateStop();
+      el.textContent += '  →  userò: ' + pickWords().join(', ');
+    }
+  });
+  on('permissions', () => { if (document.getElementById('panel-settings').classList.contains('open')) render(); });
+
+  return { render };
+}

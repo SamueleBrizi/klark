@@ -1,0 +1,355 @@
+package it.klark.app
+
+import android.Manifest
+import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
+import android.os.PowerManager
+import android.provider.AlarmClock
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.Settings
+import android.telephony.SmsManager
+import android.view.KeyEvent
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.Normalizer
+import kotlin.math.roundToInt
+
+/** Tutto quello che Klark può fare sul telefono. Ogni metodo restituisce un JSON {ok, msg, ...}. */
+class DeviceActions(private val a: MainActivity) {
+
+    private companion object {
+        // Colonne della rubrica (valori fissi di ContactsContract.CommonDataKinds.Phone)
+        const val COL_NAME = "display_name"
+        const val COL_NUMBER = "data1"
+        const val COL_TYPE = "data2"
+        const val TYPE_MOBILE = 2
+    }
+
+    private fun ok(msg: String = "", extra: JSONObject.() -> Unit = {}): String =
+        JSONObject().put("ok", true).put("msg", msg).apply(extra).toString()
+
+    private fun fail(msg: String): String = JSONObject().put("ok", false).put("msg", msg).toString()
+
+    private fun has(p: String) = ContextCompat.checkSelfPermission(a, p) == PackageManager.PERMISSION_GRANTED
+
+    // ---------- Permessi e impostazioni ----------
+
+    fun permissionStatus(): String {
+        val pm = a.getSystemService(Context.POWER_SERVICE) as PowerManager
+        return JSONObject()
+            .put("mic", has(Manifest.permission.RECORD_AUDIO))
+            .put("phone", has(Manifest.permission.CALL_PHONE))
+            .put("sms", has(Manifest.permission.SEND_SMS))
+            .put("contacts", has(Manifest.permission.READ_CONTACTS))
+            .put("notifications", if (Build.VERSION.SDK_INT >= 33) has(Manifest.permission.POST_NOTIFICATIONS) else true)
+            .put("overlay", Settings.canDrawOverlays(a))
+            .put("battery", pm.isIgnoringBatteryOptimizations(a.packageName))
+            .toString()
+    }
+
+    fun requestPermissions() {
+        val wanted = mutableListOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.SEND_SMS,
+            Manifest.permission.READ_CONTACTS
+        )
+        if (Build.VERSION.SDK_INT >= 33) wanted.add(Manifest.permission.POST_NOTIFICATIONS)
+        val missing = wanted.filter { !has(it) }
+        if (missing.isEmpty()) {
+            a.js("Klark.native.onPermissions(" + JSONObject.quote(permissionStatus()) + ")")
+        } else {
+            a.requestPermissions(missing.toTypedArray(), 42)
+        }
+    }
+
+    fun openSettings(which: String) {
+        val pkg = Uri.parse("package:" + a.packageName)
+        val intent = when (which) {
+            "overlay" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)
+            "battery" -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
+            "assistant" -> Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+            "voice" -> Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
+            else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
+        }
+        try {
+            a.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            try {
+                a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e2: Exception) { }
+        }
+    }
+
+    fun isOnline(): Boolean {
+        val cm = a.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    // ---------- Rubrica, chiamate, messaggi ----------
+
+    fun findContacts(query: String): String {
+        if (!has(Manifest.permission.READ_CONTACTS)) return fail("no_permission")
+        val found = LinkedHashMap<String, String>()
+        fun search(term: String) {
+            val cursor = a.contentResolver.query(
+                Phone.CONTENT_URI,
+                arrayOf(COL_NAME, COL_NUMBER, COL_TYPE),
+                "$COL_NAME LIKE ?",
+                arrayOf("%$term%"),
+                "$COL_NAME ASC"
+            ) ?: return
+            cursor.use { c ->
+                while (c.moveToNext()) {
+                    val name = c.getString(0) ?: continue
+                    val number = c.getString(1) ?: continue
+                    val type = c.getInt(2)
+                    if (!found.containsKey(name) || type == TYPE_MOBILE) found[name] = number
+                }
+            }
+        }
+        val q = query.trim()
+        search(q)
+        if (found.isEmpty()) q.split(" ").filter { it.length > 2 }.forEach { search(it) }
+        val arr = JSONArray()
+        found.entries.take(8).forEach { arr.put(JSONObject().put("name", it.key).put("number", it.value)) }
+        return ok { put("contacts", arr) }
+    }
+
+    fun call(number: String): String {
+        val uri = Uri.parse("tel:" + Uri.encode(number))
+        return try {
+            if (has(Manifest.permission.CALL_PHONE)) {
+                a.startActivity(Intent(Intent.ACTION_CALL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                ok("calling")
+            } else {
+                a.startActivity(Intent(Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                ok("dial")
+            }
+        } catch (e: Exception) {
+            fail(e.message ?: "error")
+        }
+    }
+
+    fun sms(number: String, text: String): String {
+        if (!has(Manifest.permission.SEND_SMS)) {
+            val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number)))
+                .putExtra("sms_body", text)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return if (launch(i)) ok("opened") else fail("no_sms_app")
+        }
+        return try {
+            val sm: SmsManager = if (Build.VERSION.SDK_INT >= 31) {
+                a.getSystemService(SmsManager::class.java)
+            } else {
+                SmsManager.getDefault()
+            }
+            val parts = sm.divideMessage(text)
+            if (parts.size > 1) sm.sendMultipartTextMessage(number, null, parts, null, null)
+            else sm.sendTextMessage(number, null, text, null, null)
+            ok("sent")
+        } catch (e: Exception) {
+            fail(e.message ?: "error")
+        }
+    }
+
+    fun whatsapp(number: String, text: String): String {
+        var n = number.filter { it.isDigit() }
+        if (n.startsWith("00")) n = n.substring(2)
+        if (n.length == 10 && n.startsWith("3")) n = "39$n"
+        val uri = Uri.parse("https://api.whatsapp.com/send?phone=$n&text=" + Uri.encode(text))
+        for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            val i = Intent(Intent.ACTION_VIEW, uri).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (a.packageManager.getLaunchIntentForPackage(pkg) != null && launch(i)) return ok("opened")
+        }
+        return if (launch(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) ok("opened") else fail("not_found")
+    }
+
+    // ---------- App e link ----------
+
+    fun findApp(query: String): String {
+        val pm = a.packageManager
+        val q = simplify(query)
+        if (q.isEmpty()) return fail("not_found")
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        var bestLabel = ""
+        var bestPkg = ""
+        var bestScore = 0.0
+        for (ri in pm.queryIntentActivities(launcher, 0)) {
+            val label = ri.loadLabel(pm).toString()
+            val s = score(q, simplify(label))
+            if (s > bestScore) {
+                bestScore = s
+                bestLabel = label
+                bestPkg = ri.activityInfo.packageName
+            }
+        }
+        if (bestScore < 0.6 || bestPkg.isEmpty()) return fail("not_found")
+        return ok(bestLabel) {
+            put("label", bestLabel)
+            put("pkg", bestPkg)
+        }
+    }
+
+    fun launchApp(pkg: String): String {
+        val i = a.packageManager.getLaunchIntentForPackage(pkg) ?: return fail("not_found")
+        return if (launch(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) ok() else fail("not_found")
+    }
+
+    fun openUri(uri: String): String {
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return if (launch(i)) ok() else fail("not_found")
+    }
+
+    /** Avvia un'altra app; se il telefono è bloccato chiede prima di sbloccarlo. */
+    private fun launch(i: Intent): Boolean {
+        return try {
+            val km = a.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+            if (km.isKeyguardLocked) {
+                a.runOnUiThread { a.dismissKeyguard { try { a.startActivity(i) } catch (e: Exception) { } } }
+            } else {
+                a.startActivity(i)
+            }
+            true
+        } catch (e: ActivityNotFoundException) {
+            false
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun simplify(s: String): String =
+        Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun score(q: String, label: String): Double {
+        if (label.isEmpty()) return 0.0
+        if (q == label) return 1.0
+        val qs = q.replace(" ", "")
+        val ls = label.replace(" ", "")
+        if (qs == ls) return 0.97
+        if (label.startsWith(q)) return 0.9
+        if (q.startsWith(label) && label.length >= 3) return 0.85
+        if (label.split(" ").any { it == q }) return 0.85
+        if (label.contains(q) && q.length >= 3) return 0.75
+        val d = levenshtein(qs, ls)
+        return 1.0 - d.toDouble() / maxOf(qs.length, ls.length)
+    }
+
+    private fun levenshtein(x: String, y: String): Int {
+        val dp = IntArray(y.length + 1) { it }
+        for (i in 1..x.length) {
+            var prev = dp[0]
+            dp[0] = i
+            for (j in 1..y.length) {
+                val tmp = dp[j]
+                dp[j] = minOf(dp[j] + 1, dp[j - 1] + 1, prev + if (x[i - 1] == y[j - 1]) 0 else 1)
+                prev = tmp
+            }
+        }
+        return dp[y.length]
+    }
+
+    // ---------- Sistema ----------
+
+    fun volume(action: String, value: Int): String {
+        val am = a.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val s = AudioManager.STREAM_MUSIC
+        val max = am.getStreamMaxVolume(s)
+        val ui = AudioManager.FLAG_SHOW_UI
+        when (action) {
+            "up" -> repeat(maxOf(1, value)) { am.adjustStreamVolume(s, AudioManager.ADJUST_RAISE, if (it == 0) ui else 0) }
+            "down" -> repeat(maxOf(1, value)) { am.adjustStreamVolume(s, AudioManager.ADJUST_LOWER, if (it == 0) ui else 0) }
+            "set" -> am.setStreamVolume(s, (max * value.coerceIn(0, 100) / 100.0).roundToInt(), ui)
+            "max" -> am.setStreamVolume(s, max, ui)
+            "mute" -> am.adjustStreamVolume(s, AudioManager.ADJUST_MUTE, ui)
+            "unmute" -> am.adjustStreamVolume(s, AudioManager.ADJUST_UNMUTE, ui)
+        }
+        val pct = if (max > 0) (am.getStreamVolume(s) * 100.0 / max).roundToInt() else 0
+        return ok { put("percent", pct) }
+    }
+
+    fun media(action: String): String {
+        val code = when (action) {
+            "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+            "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            "toggle" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "stop" -> KeyEvent.KEYCODE_MEDIA_STOP
+            else -> return fail("unknown")
+        }
+        val am = a.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        return ok()
+    }
+
+    fun torch(on: Boolean): String {
+        return try {
+            val cm = a.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val id = cm.cameraIdList.firstOrNull {
+                cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return fail("no_flash")
+            cm.setTorchMode(id, on)
+            ok()
+        } catch (e: Exception) {
+            fail(e.message ?: "error")
+        }
+    }
+
+    fun battery(): String {
+        val bm = a.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val charging = bm.isCharging
+        return ok {
+            put("level", level)
+            put("charging", charging)
+        }
+    }
+
+    fun alarm(hour: Int, minutes: Int, label: String): String {
+        val i = Intent(AlarmClock.ACTION_SET_ALARM)
+            .putExtra(AlarmClock.EXTRA_HOUR, hour)
+            .putExtra(AlarmClock.EXTRA_MINUTES, minutes)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            a.startActivity(i)
+            ok()
+        } catch (e: Exception) {
+            fail("no_clock")
+        }
+    }
+
+    fun timer(seconds: Int, label: String): String {
+        val i = Intent(AlarmClock.ACTION_SET_TIMER)
+            .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            a.startActivity(i)
+            ok()
+        } catch (e: Exception) {
+            fail("no_clock")
+        }
+    }
+}

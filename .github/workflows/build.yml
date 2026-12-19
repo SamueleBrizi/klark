@@ -1,0 +1,68 @@
+name: Compila Klark
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Estrai il progetto (se caricato come zip)
+        run: |
+          if [ -f klark-progetto.zip ]; then
+            unzip -o -q klark-progetto.zip -d .
+            echo "Progetto estratto dallo zip"
+          fi
+          ls -la
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Test del cervello di Klark
+        run: node tools/test-brain.mjs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Scarica il modello vocale italiano offline (Vosk, gratuito)
+        run: |
+          mkdir -p app/src/main/assets
+          if [ ! -d app/src/main/assets/model-it ]; then
+            curl -L --retry 3 -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-it-0.22.zip
+            unzip -q model.zip
+            mv vosk-model-small-it-0.22 app/src/main/assets/model-it
+            rm model.zip
+          fi
+          uuidgen > app/src/main/assets/model-it/uuid
+
+      - name: Compila l'APK
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Prepara il file
+        run: cp app/build/outputs/apk/release/app-release.apk Klark.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Klark-apk
+          path: Klark.apk
+
+      - name: Pubblica in Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Klark 1.0.${{ github.run_number }}
+          body: Scarica Klark.apk qui sotto e installalo sul telefono.
+          files: Klark.apk

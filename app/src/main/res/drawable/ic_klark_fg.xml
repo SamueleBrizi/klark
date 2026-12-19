@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icona: reattore con anelli ciano e una K al centro -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- anello esterno -->
+    <path
+        android:pathData="M54,22a32,32 0,1 1,0 64a32,32 0,1 1,0 -64z"
+        android:strokeColor="#2FD9FF"
+        android:strokeWidth="2.5"
+        android:fillColor="#00000000" />
+    <!-- anello medio a segmenti -->
+    <path
+        android:pathData="M54,30a24,24 0,0 1,24 24"
+        android:strokeColor="#7FF0FF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M54,78a24,24 0,0 1,-24 -24"
+        android:strokeColor="#7FF0FF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <!-- nucleo -->
+    <path
+        android:pathData="M54,38a16,16 0,1 1,0 32a16,16 0,1 1,0 -32z"
+        android:fillColor="#0A3A52" />
+    <!-- lettera K -->
+    <path
+        android:pathData="M48,45 L48,63 M48,54 L58,45 M50.5,52 L59,63"
+        android:strokeColor="#E8FDFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>

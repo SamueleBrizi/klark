@@ -1,0 +1,134 @@
+// Test del cervello di Klark senza telefono: simula rete e dispositivo.
+// Uso: node tools/test-brain.mjs   (gira anche su GitHub Actions prima di compilare)
+
+import { Brain } from '../app/src/main/assets/web/js/brain/router.js';
+import { createStore } from '../app/src/main/assets/web/js/core/store.js';
+import { createPersona } from '../app/src/main/assets/web/js/brain/personality.js';
+import { skills } from '../app/src/main/assets/web/js/skills/index.js';
+
+const calls = [];
+let online = true;
+
+const fakeGeo = (name, lat, lon) => JSON.stringify({ results: [{ name, latitude: lat, longitude: lon, country_code: 'IT' }] });
+const fakeForecast = JSON.stringify({
+  current: { temperature_2m: 14.2, apparent_temperature: 13.8, relative_humidity_2m: 70, weather_code: 2, wind_speed_10m: 12 },
+  daily: {
+    weather_code: [2, 61, 0, 3, 3, 1, 0],
+    temperature_2m_max: [16, 15, 17, 18, 16, 15, 14],
+    temperature_2m_min: [9, 10, 8, 9, 9, 8, 7],
+    precipitation_probability_max: [10, 70, 5, 20, 20, 10, 0],
+    wind_speed_10m_max: [20, 30, 10, 12, 15, 9, 8],
+  },
+});
+
+function http(url) {
+  let body = '';
+  if (url.includes('geocoding-api')) {
+    const name = decodeURIComponent(url.match(/name=([^&]+)/)[1]);
+    body = /palermo/i.test(name) ? fakeGeo('Palermo', 38.1, 13.3) : /civitavecchia/i.test(name) ? fakeGeo('Civitavecchia', 42.09, 11.8) : JSON.stringify({ results: [] });
+  } else if (url.includes('api.open-meteo.com')) body = fakeForecast;
+  else if (url.includes('list=search')) body = JSON.stringify({ query: { search: [{ title: 'Leonardo da Vinci' }] } });
+  else if (url.includes('rest_v1/page/summary')) body = JSON.stringify({ type: 'standard', extract: 'Leonardo di ser Piero da Vinci (Anchiano, 15 aprile 1452 – Amboise, 2 maggio 1519) è stato un inventore, artista e scienziato italiano. Uomo dell\'età rinascimentale, incarnò in pieno lo spirito della sua epoca. Altra frase.' });
+  else if (url.includes('duckduckgo')) body = '<div class="result"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.esempio.it%2Fpagina&amp;rut=x">Titolo</a><a class="result__snippet" href="x">19 dic 2026 — Sergio <b>Mattarella</b> ha 85 anni ed è il presidente della Repubblica Italiana dal 2015.</a></div>';
+  else if (url.includes('news.google.com')) body = '<rss><channel><title>Top</title><item><title>Prima notizia del giorno - Ansa</title></item><item><title><![CDATA[Seconda notizia & altro - Corriere]]></title></item><item><title>Terza notizia - Rai</title></item><item><title>Quarta - Sky</title></item></channel></rss>';
+  return Promise.resolve({ ok: !!body, status: body ? 200 : 404, body });
+}
+
+const rec = (name) => async (...a) => { calls.push([name, ...a]); return { ok: true, msg: name === 'sms' ? 'sent' : '', percent: 60, level: 76, charging: false }; };
+const platform = {
+  isNative: true,
+  online: () => online,
+  http,
+  perms: { request: () => calls.push(['perms']) },
+  device: {
+    findContacts: async (n) => {
+      const book = [{ name: 'Marco Rossi', number: '3331112222' }, { name: 'Marco Bianchi', number: '3334445555' }, { name: 'Mamma', number: '3339998888' }];
+      const q = n.toLowerCase();
+      return { ok: true, contacts: book.filter((c) => c.name.toLowerCase().includes(q)) };
+    },
+    findApp: async (n) => (/whatsapp/i.test(n) ? { ok: true, label: 'WhatsApp', pkg: 'com.whatsapp' } : { ok: false, msg: 'not_found' }),
+    call: rec('call'), sms: rec('sms'), whatsapp: rec('whatsapp'), launchApp: rec('launchApp'), openUri: rec('openUri'),
+    volume: rec('volume'), media: rec('media'), torch: rec('torch'), battery: rec('battery'), alarm: rec('alarm'), timer: rec('timer'),
+  },
+};
+
+const store = createStore();
+const persona = createPersona(store);
+const brain = new Brain({ skills, store, platform, persona });
+
+let fails = 0;
+async function t(input, check, label) {
+  calls.length = 0;
+  const r = await brain.handle(input);
+  if (r.after) await r.after();
+  const ok = typeof check === 'function' ? check(r, calls) : new RegExp(check, 'i').test(r.say);
+  console.log(`${ok ? '✅' : '❌'} ${label || input}\n     → ${r.say}${calls.length ? '   ' + JSON.stringify(calls) : ''}`);
+  if (!ok) fails++;
+  return r;
+}
+
+await t('Klark, che tempo fa oggi a Civitavecchia?', 'Civitavecchia.*14 gradi');
+await t('e a Palermo?', 'Palermo', 'seguito: e a Palermo? (capisce che è meteo)');
+await t('e domani?', 'Domani a Palermo.*pioggia', 'seguito: e domani?');
+await t('invece a Civitavecchia', 'Domani a Civitavecchia', 'seguito: invece a Civitavecchia');
+await t('serve l\'ombrello domani a Palermo?', 'ombrello');
+await t('grazie', (r) => r.end === true, 'dopo il meteo, "grazie" non viene preso per una città');
+await t('che tempo fa a Palermo', 'Palermo');
+await t('e chiama mamma', (r, c) => c.some((x) => x[0] === 'call'), 'dopo il meteo, "e chiama mamma" chiama davvero');
+await t('quanto fa 25 per 4', 'Fa 100');
+await t('e diviso 5', 'Fa 20', 'seguito calcolo: e diviso 5');
+await t('il 20% di 150', 'Fa 30');
+await t('radice quadrata di 81', 'Fa 9');
+await t('ricordati che ho parcheggiato in via Roma', 'Annotato|Memorizzato|mente');
+await t('dove ho parcheggiato?', 'ha parcheggiato in via Roma');
+await t('chiama Marco', 'Marco Rossi e Marco Bianchi');
+await t('il secondo', (r, c) => /Marco Bianchi/.test(r.say) && c.some((x) => x[0] === 'call' && x[1] === '3334445555'), 'risposta: il secondo → chiama Marco Bianchi');
+await t('scrivi a mamma che arrivo tra 10 minuti', 'Mamma.*Arrivo tra 10 minuti.*Invio');
+await t('sì', (r, c) => c.some((x) => x[0] === 'sms' && x[2] === 'Arrivo tra 10 minuti'), 'conferma sì → SMS inviato');
+await t('manda un whatsapp a Marco Rossi ci vediamo alle 8', 'WhatsApp a Marco Rossi.*Ci vediamo alle 8');
+await t('si', (r, c) => c.some((x) => x[0] === 'whatsapp'), 'conferma → WhatsApp');
+await t('manda un messaggio', 'A chi');
+await t('mamma', 'Cosa scrivo a Mamma');
+await t('torno per cena', 'Mamma.*Torno per cena');
+await t('annulla', 'Annullato|Come non detto|lascio perdere');
+await t('apri whatsapp', (r, c) => /Apro WhatsApp/.test(r.say) && c.some((x) => x[0] === 'launchApp'));
+await t('apri pippo', 'Non trovo');
+await t('che ore sono', 'Sono le|È l\'una|mezzogiorno|mezzanotte');
+await t('che giorno è oggi', 'Oggi è');
+await t('quanti giorni mancano a natale', 'Mancano|domani|oggi');
+await t('chi è Leonardo da Vinci', 'inventore, artista e scienziato');
+await t('quanti anni ha Mattarella', '85 anni');
+await t('svegliami alle 7 e mezza', (r, c) => c.some((x) => x[0] === 'alarm' && x[1] === 7 && x[2] === 30));
+await t('metti la sveglia alle sette di sera', (r, c) => c.some((x) => x[0] === 'alarm' && x[1] === 19));
+await t('metti un timer di 5 minuti', (r, c) => c.some((x) => x[0] === 'timer' && x[1] === 300));
+await t('timer di un\'ora e mezza', (r, c) => c.some((x) => x[0] === 'timer' && x[1] === 5400));
+await t('alza il volume', (r, c) => c.some((x) => x[0] === 'volume' && x[1] === 'up'));
+await t('volume al 30%', (r, c) => c.some((x) => x[0] === 'volume' && x[1] === 'set' && x[2] === 30));
+await t('accendi la torcia', (r, c) => c.some((x) => x[0] === 'torch' && x[1] === true));
+await t('spegni la torcia', (r, c) => c.some((x) => x[0] === 'torch' && x[1] === false));
+await t('quanta batteria ho', 'Batteria al 76%');
+await t('prossima canzone', (r, c) => c.some((x) => x[0] === 'media' && x[1] === 'next'));
+await t('metti Vasco Rossi su spotify', (r, c) => c.some((x) => x[0] === 'openUri' && /spotify:search:vasco/.test(x[1])));
+await t('portami a piazza Navona', (r, c) => c.some((x) => x[0] === 'openUri' && /navigation:q=piazza/.test(x[1])));
+await t('cerca su youtube ricette di pasta', (r, c) => c.some((x) => x[0] === 'openUri' && /youtube\.com\/results/.test(x[1])));
+await t('notizie', 'Primo: Prima notizia del giorno.*Secondo: Seconda notizia & altro');
+await t('sì', 'Primo: Quarta', 'altre notizie');
+await t('lancia una moneta', 'testa|croce');
+await t('chiamami Samuele', "D'accordo, Samuele");
+await t('come stai', 'Samuele|sistemi|meraviglia|Circuiti');
+await t('chiamami signore', "D'accordo, signore");
+await t('io abito a Civitavecchia', 'Civitavecchia come città predefinita');
+await t('che tempo fa', 'Civitavecchia', 'meteo con città predefinita');
+await t('raccontami una barzelletta', '.{20,}');
+await t('chi sei', 'Klark');
+await t('cosa sai fare', 'meteo');
+await t('grazie', (r) => r.end === true, 'grazie → chiude la conversazione');
+online = false;
+await t('che tempo fa a Palermo', 'offline|connessione', 'offline → risposta onesta');
+await t('chiama mamma', (r, c) => c.some((x) => x[0] === 'call' && x[1] === '3339998888'), 'offline: le chiamate funzionano');
+online = true;
+await t('ricordami di comprare il latte alle 18', (r, c) => c.some((x) => x[0] === 'alarm' && x[1] === 18));
+await t('cosa ti ho detto del latte', 'comprare il latte');
+
+console.log(fails ? `\n${fails} test falliti` : '\nTutti i test superati');
+process.exit(fails ? 1 : 0);

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#02060b" />
+  <title>KLARK</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/hud.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="scanlines" aria-hidden="true"></div>
+
+  <div class="app" id="app">
+    <!-- Barra superiore -->
+    <header class="top">
+      <div class="brand">
+        <span class="logo">K<i>.</i>L<i>.</i>A<i>.</i>R<i>.</i>K</span>
+        <span class="sub">ASSISTENTE PERSONALE</span>
+      </div>
+      <div class="clock">
+        <span id="clock-time">--:--</span>
+        <span id="clock-date" class="clock-date">---</span>
+      </div>
+    </header>
+
+    <!-- Stato sistemi -->
+    <div class="chips" id="chips">
+      <span class="chip" id="chip-net"><b></b><em>RETE</em></span>
+      <span class="chip" id="chip-wake"><b></b><em>ASCOLTO</em></span>
+      <span class="chip" id="chip-bat"><b></b><em>BATT</em></span>
+    </div>
+
+    <!-- Reattore centrale -->
+    <section class="core">
+      <div class="orb-frame" id="orb-frame">
+        <canvas id="orb" aria-label="Stato di Klark"></canvas>
+        <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      </div>
+      <div class="state" id="state-label">IN ATTESA</div>
+      <div class="hint" id="state-hint">Dica «Klark» oppure tocchi il reattore</div>
+    </section>
+
+    <!-- Trascrizione -->
+    <section class="transcript" id="transcript">
+      <div class="line user">
+        <span class="tag">TU</span>
+        <p id="user-text" class="dim">—</p>
+      </div>
+      <div class="line klark">
+        <span class="tag">KLARK</span>
+        <p id="klark-text">Sistemi pronti.</p>
+      </div>
+      <div class="source" id="source"></div>
+    </section>
+
+    <!-- Comando scritto -->
+    <form class="typebar" id="typebar" autocomplete="off">
+      <span class="prompt">&gt;</span>
+      <input id="type-input" type="text" placeholder="Scrivi un comando…" enterkeyhint="send" />
+      <button type="submit" aria-label="Invia">
+        <svg viewBox="0 0 24 24"><path d="M4 12h13M12 6l6 6-6 6" /></svg>
+      </button>
+    </form>
+
+    <!-- Comandi -->
+    <nav class="dock">
+      <button class="dock-btn" id="btn-log" aria-label="Registro">
+        <svg viewBox="0 0 24 24"><path d="M5 5h14M5 10h14M5 15h9M5 20h6" /></svg>
+        <span>REGISTRO</span>
+      </button>
+      <button class="mic" id="btn-mic" aria-label="Parla con Klark">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" /></svg>
+      </button>
+      <button class="dock-btn" id="btn-settings" aria-label="Impostazioni">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></svg>
+        <span>SISTEMA</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Pannello registro -->
+  <aside class="panel" id="panel-log" aria-hidden="true">
+    <header class="panel-head">
+      <h2>REGISTRO</h2>
+      <button class="close" data-close aria-label="Chiudi">✕</button>
+    </header>
+    <div class="tabs">
+      <button class="tab active" data-tab="log">CONVERSAZIONI</button>
+      <button class="tab" data-tab="notes">MEMORIA</button>
+    </div>
+    <div class="panel-body" id="log-body"></div>
+  </aside>
+
+  <!-- Pannello impostazioni -->
+  <aside class="panel" id="panel-settings" aria-hidden="true">
+    <header class="panel-head">
+      <h2>SISTEMA</h2>
+      <button class="close" data-close aria-label="Chiudi">✕</button>
+    </header>
+    <div class="panel-body" id="settings-body"></div>
+  </aside>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="klark_bg">#02060B</color>
+    <color name="klark_icon_bg">#03111C</color>
+    <style name="KlarkTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/klark_bg</item>
+        <item name="android:statusBarColor">@color/klark_bg</item>
+        <item name="android:navigationBarColor">@color/klark_bg</item>
+    </style>
+</resources>
