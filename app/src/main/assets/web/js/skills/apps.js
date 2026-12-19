@@ -48,9 +48,25 @@ export default {
     return null;
   },
 
+  followUp(u, last) {
+    if (last.intent !== 'music') return null;
+    const t = u.text;
+    if (u.words.length > 5) return null;
+    if (/\b(ferma\w*|blocca\w*|stop\w*|pausa|basta|spegni\w*|zitt\w*)\b/.test(t)) return { intent: 'media', slots: { action: 'pause' } };
+    if (/\b(avanti|prossima|successiva|salta|quella dopo|un'altra|cambia)\b/.test(t)) return { intent: 'media', slots: { action: 'next' } };
+    if (/\b(indietro|precedente|quella prima)\b/.test(t)) return { intent: 'media', slots: { action: 'prev' } };
+    if (/\b(riprendi|continua|rimetti|fai ripartire|play)\b/.test(t)) return { intent: 'media', slots: { action: 'play' } };
+    return null;
+  },
+
   async run(m, u, api) {
     const dev = api.platform.device;
     const s = m.slots;
+    if (m.intent === 'media') {
+      const r = await dev.media(s.action);
+      if (r && r.msg === 'unsupported') return { say: 'Posso controllare la musica solo dall’app Android, {h}.' };
+      return { say: { pause: 'In pausa.', play: 'Riprendo.', next: 'Prossimo brano.', prev: 'Brano precedente.' }[s.action], last: { intent: 'music', slots: {} } };
+    }
     if (m.intent === 'open') {
       if (/^(?:youtube\.com|www\.)/.test(s.name)) {
         return { say: 'Apro il sito.', leaves: true, after: () => dev.openUri('https://' + s.name.replace(/\s/g, '')) };
@@ -76,6 +92,7 @@ export default {
       return {
         say,
         leaves: true,
+        last: { intent: 'music', slots: { q } },
         after: async () => {
           let r = await dev.openUri(uri);
           if (!r.ok && r.msg !== 'notified' && service === 'spotify') r = await dev.openUri(musicUri(q, 'youtube'));

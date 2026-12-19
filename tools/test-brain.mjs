@@ -13,6 +13,9 @@ let autoSend = true;
 let aiOn = false;
 let aiReply = '';
 let lastPrompt = '';
+let understandReply = 'CHAT';
+let understandPrompt = '';
+let alarms = [];
 
 const fakeGeo = (name, lat, lon) => JSON.stringify({ results: [{ name, latitude: lat, longitude: lon, country_code: 'IT' }] });
 const fakeForecast = JSON.stringify({
@@ -69,7 +72,9 @@ const platform = {
   isNative: true,
   online: () => online,
   autoSendEnabled: () => autoSend,
-  ai: { status: () => ({ installed: aiOn }), ask: async (prompt) => { lastPrompt = prompt; return { ok: true, text: aiReply + '<|im_end|> spazzatura' }; } },
+  ai: { status: () => ({ installed: aiOn }), ask: async (prompt) => {
+    if (/modulo di comprensione/.test(prompt)) { understandPrompt = prompt; return { ok: true, text: understandReply + '\nspiegazione inutile' }; }
+    lastPrompt = prompt; return { ok: true, text: aiReply + '<|im_end|> spazzatura' }; } },
   speak: async () => true,
   http,
   perms: { request: () => calls.push(['perms']) },
@@ -83,7 +88,14 @@ const platform = {
     findApp: async (n) => (/whatsapp/i.test(n) ? { ok: true, label: 'WhatsApp', pkg: 'com.whatsapp' } : { ok: false, msg: 'not_found' }),
     call: rec('call'), sms: rec('sms'), whatsapp: rec('whatsapp'), launchApp: rec('launchApp'), openUri: rec('openUri'),
     stopAlarm: rec('stopAlarm'),
-    volume: rec('volume'), media: rec('media'), torch: rec('torch'), battery: rec('battery'), alarm: rec('alarm'), timer: rec('timer'),
+    alarm: async (h, m, l) => { calls.push(['alarm', h, m, l]); const d = new Date(); d.setHours(h, m, 0, 0); if (d < new Date()) d.setDate(d.getDate() + 1); alarms.push({ id: Math.floor((d.getTime() / 1000) % 1000000), at: d.getTime(), kind: 'alarm', label: l }); return { ok: true, msg: 'internal', at: d.getTime() }; },
+    timer: async (sec, l) => { calls.push(['timer', sec, l]); const at = Date.now() + sec * 1000; alarms.push({ id: Math.floor((at / 1000) % 1000000), at, kind: 'timer' }); return { ok: true, msg: 'internal', at }; },
+    alarmList: async () => ({ ok: true, list: alarms.slice() }),
+    alarmCancel: async (id) => { calls.push(['alarmCancel', id]); const n = alarms.length; alarms = alarms.filter((a) => a.id !== id); return { ok: alarms.length < n }; },
+    alarmCancelAll: async (kind) => { calls.push(['alarmCancelAll', kind]); const n = alarms.filter((a) => !kind || a.kind === kind).length; alarms = alarms.filter((a) => kind && a.kind !== kind); return { ok: true, count: n }; },
+    nextSystemAlarm: async () => ({ ok: true, at: 0 }),
+    clockDismiss: rec('clockDismiss'),
+    volume: rec('volume'), media: rec('media'), torch: rec('torch'), battery: rec('battery'), 
   },
 };
 
@@ -92,6 +104,7 @@ const persona = createPersona(store);
 const brain = new Brain({ skills, store, platform, persona });
 
 let fails = 0;
+const api_notes = () => store.data.notes;
 async function t(input, check, label) {
   calls.length = 0;
   const r = await brain.handle(input);
@@ -185,6 +198,43 @@ aiReply = 'Bella domanda, signore. Io direi di sì, ma dipende da cosa cerca.';
 await t('mi conviene comprare una macchina elettrica', (r) => /Bella domanda/.test(r.say), 'con IA: conversazione libera invece di "non ho capito"');
 aiOn = false;
 await t('spegni la sveglia', (r, c) => c.some((x) => x[0] === 'stopAlarm'));
+// --- elasticità: sveglie, timer, musica ---
+alarms = [];
+await t('metti una sveglia alle 7', (r, c) => c.some((x) => x[0] === 'alarm' && x[1] === 7));
+await t('ferma', (r, c) => c.some((x) => x[0] === 'alarmCancel') && alarms.length === 0, 'dopo la sveglia: "ferma" la elimina');
+await t('attiva la sveglia alle 6 e mezza', (r, c) => c.some((x) => x[0] === 'alarm' && x[1] === 6 && x[2] === 30), 'attiva = metti');
+await t('spostala alle 8', (r) => alarms.length === 1 && new Date(alarms[0].at).getHours() === 8, 'spostala alle 8');
+await t('blocca', (r) => alarms.length === 0, '"blocca" elimina quella appena spostata');
+await t('metti una sveglia alle 7', '.+');
+await t('metti una sveglia alle 9', '.+');
+await t('quali sveglie ho?', 'Ne ho 2: .*alle 7:00.*alle 9:00', 'elenco sveglie');
+await t('eliminami le sveglie', (r) => alarms.length === 0 && /Eliminate tutte le 2/.test(r.say), 'elimina tutte le sveglie');
+await t('cancella la sveglia', 'Orologio', 'nessuna sveglia mia: propone quelle dell\'Orologio');
+await t('no', '.+');
+await t('metti un timer di 10 minuti', '.+');
+await t('annullalo', (r) => alarms.length === 0, 'timer: "annullalo"');
+await t('metti Vasco Rossi su spotify', '.+');
+await t('ferma', (r, c) => c.some((x) => x[0] === 'media' && x[1] === 'pause'), 'dopo la musica: "ferma" mette in pausa');
+await t('vai avanti', (r, c) => c.some((x) => x[0] === 'media' && x[1] === 'next'), 'dopo la musica: "vai avanti"');
+// --- apprendimento ---
+await t('fammi il solito rito della sera', '(capito|colto|sfuggito).*intendevo', 'non capisce e invita a correggerlo');
+await t('no, intendevo accendi la torcia', (r, c) => c.some((x) => x[0] === 'torch' && x[1] === true) && /ricorderò/.test(r.say), 'correzione: esegue e impara');
+await t('fammi il solito rito della sera', (r, c) => c.some((x) => x[0] === 'torch' && x[1] === true), 'la volta dopo lo capisce da solo');
+await t('quando dico buonanotte casa intendo spegni la torcia', 'Ricevuto');
+await t('buonanotte casa', (r, c) => c.some((x) => x[0] === 'torch' && x[1] === false), 'insegnamento diretto applicato');
+await t('cosa hai imparato?', 'Ho imparato 2');
+aiOn = true;
+understandReply = 'timer di 10 minuti';
+await t('fai squillare il telefono fra dieci minuti', (r, c) => c.some((x) => x[0] === 'timer' && x[1] === 600), 'IA traduce la frase libera in comando');
+aiOn = false;
+await t('fai squillare il telefono fra dieci minuti', (r, c) => c.some((x) => x[0] === 'timer' && x[1] === 600), 'poi lo sa fare anche senza IA (imparato)');
+alarms = [];
+await t('mi piace molto la pizza margherita', (r) => api_notes().some((n) => /pizza margherita/.test(n.text)), 'impara fatti sull\'utente da solo');
+aiOn = true;
+aiReply = 'Allora stasera pizza margherita, signore?';
+understandReply = 'CHAT';
+await t('cosa mangio stasera?', (r) => /pizza margherita/.test(lastPrompt), 'l\'IA usa quello che sa dell\'utente');
+aiOn = false;
 await t('che tempo fa a Roma', 'Non trovo una località|Roma', 'Roma città resta meteo, non calcio');
 await t('lancia una moneta', 'testa|croce');
 // --- comandi per obiettivo ---

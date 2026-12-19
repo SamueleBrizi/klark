@@ -132,6 +132,11 @@ function nativePlatform(N) {
       alarm: async (h, m, l) => J(N.alarm(h | 0, m | 0, l || 'Klark')),
       timer: async (s, l) => J(N.timer(s | 0, l || 'Klark')),
       stopAlarm: async () => J(N.stopAlarm()),
+      alarmList: async () => J(N.alarmList()),
+      alarmCancel: async (id) => J(N.alarmCancel(id | 0)),
+      alarmCancelAll: async (kind) => J(N.alarmCancelAll(kind || '')),
+      nextSystemAlarm: async () => J(N.nextSystemAlarm()),
+      clockDismiss: async (h, m) => J(N.clockDismiss(h, m)),
     },
     ai: {
       status: () => (N.aiStatus ? J(N.aiStatus()) : { installed: false }),
@@ -326,6 +331,11 @@ function browserPlatform() {
         return { ok: true, msg: 'browser' };
       },
       stopAlarm: unsupported,
+      alarmList: async () => ({ ok: true, list: [] }),
+      alarmCancel: unsupported,
+      alarmCancelAll: async () => ({ ok: true, count: 0 }),
+      nextSystemAlarm: async () => ({ ok: true, at: 0 }),
+      clockDismiss: unsupported,
     },
     ai: { status: () => ({ installed: false }), download: () => ({ ok: false }), remove: () => {}, ask: async () => ({ ok: false }) },
     wake: {

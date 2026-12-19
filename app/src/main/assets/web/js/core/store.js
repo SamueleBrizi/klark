@@ -40,6 +40,7 @@ export function createStore(storage) {
   data.ctx = data.ctx || null;
   data.aliases = data.aliases || {}; // "papà" -> nome in rubrica
   data.handles = data.handles || {}; // nomi utente Instagram/Messenger
+  data.learned = data.learned || []; // frasi imparate: come parla l'utente
 
   const listeners = [];
 
@@ -70,6 +71,7 @@ export function createStore(storage) {
         data.lastJoke = fresh.lastJoke;
         data.aliases = fresh.aliases || {};
         data.handles = fresh.handles || {};
+        data.learned = fresh.learned || [];
       } catch (e) { /* ignoro */ }
     },
     set(key, value) {

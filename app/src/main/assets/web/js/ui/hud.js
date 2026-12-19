@@ -123,9 +123,12 @@ export function createHud({ store, orb }) {
         : '<p class="empty">Nessuna conversazione ancora.<br>Dica «Klark» per iniziare.</p>';
     } else {
       const notes = store.data.notes.slice().reverse();
-      body.innerHTML = notes.length
-        ? notes.map((n) => `<div class="log-item klark"><span class="who">NOTA</span><span class="txt">${esc(n.text)}<span class="ts">${when(n.ts)}</span></span></div>`).join('')
-        : '<p class="empty">La memoria è vuota.<br>Provi: «Klark, ricordati che ho parcheggiato in via Roma».</p>';
+      const learned = (store.data.learned || []).slice(0, 60);
+      const a = notes.map((n) => `<div class="log-item klark"><span class="who">NOTA</span><span class="txt">${esc(n.text)}<span class="ts">${when(n.ts)}</span></span></div>`).join('');
+      const b = learned.map((e) => `<div class="log-item"><span class="who">IMPARATO</span><span class="txt">«${esc(e.p)}» → ${esc(e.c)}<span class="ts">${esc(e.how || '')} · usato ${e.n || 1} volte · ${when(e.ts)}</span></span></div>`).join('');
+      body.innerHTML = a || b
+        ? a + b
+        : '<p class="empty">La memoria è vuota.<br>Provi: «Klark, ricordati che ho parcheggiato in via Roma».<br>Se Klark sbaglia, dica «intendevo…» e lo imparerà.</p>';
     }
   }
   document.querySelectorAll('.tab').forEach((t) =>

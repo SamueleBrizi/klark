@@ -415,43 +415,46 @@ class DeviceActions(private val ctx: Context, private val activity: () -> MainAc
         }
     }
 
+    /** Sveglia: sempre quella interna di Klark, così può elencarle, spostarle e cancellarle. */
     fun alarm(hour: Int, minutes: Int, label: String): String {
-        if (KlarkBus.activityVisible) {
-            val i = Intent(AlarmClock.ACTION_SET_ALARM)
-                .putExtra(AlarmClock.EXTRA_HOUR, hour)
-                .putExtra(AlarmClock.EXTRA_MINUTES, minutes)
-                .putExtra(AlarmClock.EXTRA_MESSAGE, label)
-                .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
-                ctx.startActivity(i)
-                return ok("clock")
-            } catch (e: Exception) { }
-        }
-        // app chiusa o Orologio non disponibile: sveglia interna di Klark
         val cal = java.util.Calendar.getInstance()
         cal.set(java.util.Calendar.HOUR_OF_DAY, hour)
         cal.set(java.util.Calendar.MINUTE, minutes)
         cal.set(java.util.Calendar.SECOND, 0)
         cal.set(java.util.Calendar.MILLISECOND, 0)
         if (cal.timeInMillis <= System.currentTimeMillis()) cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
-        return if (KlarkAlarm.schedule(ctx, cal.timeInMillis, label.ifBlank { "Sveglia" })) ok("internal") else fail("error")
+        return if (KlarkAlarm.schedule(ctx, cal.timeInMillis, label.ifBlank { "Sveglia" }, "alarm")) ok("internal") { put("at", cal.timeInMillis) } else fail("error")
     }
 
     fun timer(seconds: Int, label: String): String {
-        if (KlarkBus.activityVisible) {
-            val i = Intent(AlarmClock.ACTION_SET_TIMER)
-                .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-                .putExtra(AlarmClock.EXTRA_MESSAGE, label)
-                .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try {
-                ctx.startActivity(i)
-                return ok("clock")
-            } catch (e: Exception) { }
-        }
         val at = System.currentTimeMillis() + seconds * 1000L
-        return if (KlarkAlarm.schedule(ctx, at, if (label.isBlank() || label == "Klark") "Timer scaduto" else label)) ok("internal") else fail("error")
+        val l = if (label.isBlank() || label == "Klark") "Timer scaduto" else label
+        return if (KlarkAlarm.schedule(ctx, at, l, "timer")) ok("internal") { put("at", at) } else fail("error")
+    }
+
+    fun alarmList(): String = ok { put("list", KlarkAlarm.list(ctx)) }
+
+    fun alarmCancel(id: Int): String = if (KlarkAlarm.cancel(ctx, id)) ok() else fail("not_found")
+
+    fun alarmCancelAll(kind: String): String = ok { put("count", KlarkAlarm.cancelAll(ctx, kind)) }
+
+    /** Prossima sveglia di qualsiasi app (anche Orologio), in millisecondi; 0 se nessuna. */
+    fun nextSystemAlarm(): String {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+        val next = am.nextAlarmClock
+        return ok { put("at", next?.triggerTime ?: 0L); put("mine", next?.showIntent?.creatorPackage == ctx.packageName) }
+    }
+
+    /** Spegne anche le sveglie dell'app Orologio (tutte, o quella a un certo orario). */
+    fun clockDismiss(hour: Int, minutes: Int): String {
+        val i = Intent(AlarmClock.ACTION_DISMISS_ALARM)
+        if (hour < 0) i.putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_ALL)
+        else {
+            i.putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_TIME)
+            i.putExtra(AlarmClock.EXTRA_HOUR, hour)
+            i.putExtra(AlarmClock.EXTRA_MINUTES, minutes)
+        }
+        return if (launch(i, "Gestisci sveglie")) ok() else blocked()
     }
 
     fun stopAlarm(): String {

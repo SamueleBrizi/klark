@@ -14,6 +14,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Sveglie e timer interni di Klark: funzionano anche quando Android non lascia aprire
@@ -28,14 +30,69 @@ object KlarkAlarm {
     private var player: MediaPlayer? = null
     private val main = Handler(Looper.getMainLooper())
 
-    fun schedule(ctx: Context, atMillis: Long, label: String): Boolean {
-        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val id = ((atMillis / 1000) % 100000).toInt()
-        val fire = PendingIntent.getBroadcast(
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("klark_alarms", Context.MODE_PRIVATE)
+
+    /** Elenco delle sveglie/timer programmati da Klark (JSON: id, at, label, kind). */
+    @Synchronized
+    fun list(ctx: Context): JSONArray {
+        val now = System.currentTimeMillis()
+        val arr = try { JSONArray(prefs(ctx).getString("list", "[]")) } catch (e: Exception) { JSONArray() }
+        val out = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.optLong("at") > now - 60000) out.put(o)
+        }
+        prefs(ctx).edit().putString("list", out.toString()).apply()
+        return out
+    }
+
+    @Synchronized
+    private fun save(ctx: Context, arr: JSONArray) {
+        prefs(ctx).edit().putString("list", arr.toString()).apply()
+    }
+
+    private fun firePi(ctx: Context, id: Int, label: String, flags: Int): PendingIntent? =
+        PendingIntent.getBroadcast(
             ctx, id,
-            Intent(ctx, KlarkAlarmReceiver::class.java).setAction(ACTION_FIRE).putExtra("label", label),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            Intent(ctx, KlarkAlarmReceiver::class.java).setAction(ACTION_FIRE).putExtra("label", label).putExtra("id", id),
+            PendingIntent.FLAG_IMMUTABLE or flags
         )
+
+    /** Cancella una sveglia/timer per id. */
+    @Synchronized
+    fun cancel(ctx: Context, id: Int): Boolean {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val arr = list(ctx)
+        val keep = JSONArray()
+        var found = false
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.optInt("id") == id) {
+                found = true
+                firePi(ctx, id, o.optString("label"), PendingIntent.FLAG_UPDATE_CURRENT)?.let { am.cancel(it) }
+            } else keep.put(o)
+        }
+        save(ctx, keep)
+        return found
+    }
+
+    /** Cancella tutte quelle di un tipo ("alarm", "timer" o "" per tutte). Restituisce quante. */
+    fun cancelAll(ctx: Context, kind: String): Int {
+        val arr = list(ctx)
+        var n = 0
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (kind.isEmpty() || o.optString("kind") == kind) {
+                if (cancel(ctx, o.optInt("id"))) n++
+            }
+        }
+        return n
+    }
+
+    fun schedule(ctx: Context, atMillis: Long, label: String, kind: String = "alarm"): Boolean {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val id = ((atMillis / 1000) % 1000000).toInt()
+        val fire = firePi(ctx, id, label, PendingIntent.FLAG_UPDATE_CURRENT)!!
         val show = PendingIntent.getActivity(ctx, id, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return try {
             if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
@@ -43,7 +100,10 @@ object KlarkAlarm {
             } else {
                 am.setAlarmClock(AlarmManager.AlarmClockInfo(atMillis, show), fire)
             }
-            KlarkLog.add("Sveglia interna programmata: $label")
+            val arr = list(ctx)
+            arr.put(JSONObject().put("id", id).put("at", atMillis).put("label", label).put("kind", kind))
+            save(ctx, arr)
+            KlarkLog.add("Programmata ($kind): $label")
             true
         } catch (e: Exception) {
             KlarkLog.add("Sveglia interna non programmata: " + (e.message ?: ""))
@@ -108,7 +168,11 @@ object KlarkAlarm {
 class KlarkAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            KlarkAlarm.ACTION_FIRE -> KlarkAlarm.ring(context.applicationContext, intent.getStringExtra("label") ?: "Sveglia")
+            KlarkAlarm.ACTION_FIRE -> {
+                val id = intent.getIntExtra("id", -1)
+                if (id >= 0) KlarkAlarm.cancel(context.applicationContext, id) // tolgo dall'elenco
+                KlarkAlarm.ring(context.applicationContext, intent.getStringExtra("label") ?: "Sveglia")
+            }
             KlarkAlarm.ACTION_STOP -> KlarkAlarm.stop(context.applicationContext)
         }
     }

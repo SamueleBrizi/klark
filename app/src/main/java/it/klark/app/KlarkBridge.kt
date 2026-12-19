@@ -132,6 +132,11 @@ class KlarkBridge(private val h: BridgeHost) {
     @JavascriptInterface fun alarm(hour: Int, minutes: Int, label: String): String = h.device.alarm(hour, minutes, label)
     @JavascriptInterface fun timer(seconds: Int, label: String): String = h.device.timer(seconds, label)
     @JavascriptInterface fun stopAlarm(): String = h.device.stopAlarm()
+    @JavascriptInterface fun alarmList(): String = h.device.alarmList()
+    @JavascriptInterface fun alarmCancel(id: Int): String = h.device.alarmCancel(id)
+    @JavascriptInterface fun alarmCancelAll(kind: String): String = h.device.alarmCancelAll(kind)
+    @JavascriptInterface fun nextSystemAlarm(): String = h.device.nextSystemAlarm()
+    @JavascriptInterface fun clockDismiss(hour: Int, minutes: Int): String = h.device.clockDismiss(hour, minutes)
 
     // ---------- Cervello IA sul telefono ----------
     @JavascriptInterface fun aiStatus(): String = KlarkAI.status(ctx)

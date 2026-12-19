@@ -100,3 +100,14 @@ export function stems(t) {
     .filter((w) => w.length > 2 && !STOPWORDS.has(w))
     .map((w) => w.slice(0, 5));
 }
+
+// ---------- Lessico delle azioni: lo stesso intento detto in tanti modi ----------
+// Usato da tutte le abilità per essere "elastiche" sui verbi.
+export const VERB = {
+  stop: /\b(ferma\w*|blocca\w*|stoppa\w*|spegni\w*|disattiva\w*|interromp\w*|basta|zitt\w*|silenzi\w*|smetti\w*|stop)\b/,
+  remove: /\b(elimin\w*|cancell\w*|togli\w*|rimuov\w*|annull\w*|lev\w*|disdic\w*|non serve piu|non mi serve piu|lascia stare|lascia perdere)\b/,
+  create: /\b(mett\w*|impost\w*|attiv\w*|crea\w*|aggiung\w*|programm\w*|fiss\w*|punta\w*|segna\w*)\b/,
+  move: /\b(spost\w*|cambi\w*|modific\w*|rimand\w*|anticip\w*|posticip\w*|facciamo|meglio)\b/,
+  list: /\b(quali|quante|che|elenc\w*|leggi\w*|dimmi|ho|ci sono|mostrami|fammi sentire)\b/,
+  open: /\b(apri\w*|avvia\w*|lancia\w*|entra\w*|fammi vedere|mostrami|vai su|vai in)\b/,
+};

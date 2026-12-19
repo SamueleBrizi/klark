@@ -3,6 +3,11 @@
 
 import { stems, isYes, isNo, capFirst } from '../brain/text.js';
 import { parseClock, parseDuration } from '../brain/numbers.js';
+import { forgetLearned, learnedList } from '../brain/learn.js';
+import { aiReady, askAI } from '../brain/ai.js';
+
+// Cose che l'utente racconta di sé: Klark le memorizza da solo per conoscerlo sempre meglio
+const FACT_RE = /^(?:io\s+)?(?:mi piace|mi piacciono|adoro|amo|odio|detesto|non sopporto|preferisco|il mio .+ preferit[oa] e|la mia .+ preferit[oa] e|sono (?:tifoso|tifosa|appassionato|appassionata|allergico|allergica|vegetariano|vegano)|tifo|lavoro (?:come|a|da|in|per)|faccio (?:il|la|lo) |ho (?:un|una|due|tre) (?:cane|gatto|figli\w*|figlia|figlio|fratell\w*|sorell\w*|macchina|moto)|mia moglie|mio marito|la mia ragazza|il mio ragazzo|mio figlio|mia figlia|il mio compleanno e|sono nato|sono nata)\b/;
 
 const RECALL_RE =
   /(?:(?:cosa|che cosa) ti (?:ho detto|avevo detto|ho chiesto di ricordare)|ti ricordi|cosa ricordi|ricordi (?:cosa|dove|quando|chi|che|il|la|le|i)|dove ho (?:messo|parcheggiato|lasciato)|dov'e (?:la mia|il mio)|dove sono (?:le mie|i miei)|qual e (?:il|la) (?:mio|mia)|quando (?:e|ho) (?:il mio|la mia)|cosa sai di me|le mie note|leggi (?:le )?(?:mie )?note|elenca (?:le )?note)/;
@@ -43,6 +48,9 @@ export default {
   id: 'memory',
 
   match(u) {
+    if (/^(?:dimentica|cancella|azzera)\s+(?:tutto\s+)?(?:quello che hai imparato|cio che hai imparato|le cose imparate|l'apprendimento)/.test(u.text)) return { score: 0.95, intent: 'forgetLearned', slots: {} };
+    if (/\b(cosa hai imparato|che cosa hai imparato|cosa hai appreso)\b/.test(u.text)) return { score: 0.95, intent: 'listLearned', slots: {} };
+    if (FACT_RE.test(u.text) && u.words.length >= 3) return { score: 0.8, intent: 'fact', slots: { text: u.lite.replace(/[.!]+$/, '') } };
     if (FORGET_LAST_RE.test(u.text)) return { score: 0.92, intent: 'forgetLast', slots: {} };
     if (FORGET_ALL_RE.test(u.text)) return { score: 0.92, intent: 'forgetAll', slots: {} };
     if (RECALL_RE.test(u.text)) return { score: 0.9, intent: 'recall', slots: {} };
@@ -109,6 +117,24 @@ export default {
       return { say: `${phrase(best)} Me l'ha detto ${ago(best.ts)}.` };
     }
 
+    if (m.intent === 'fact') {
+      api.store.addNote(m.slots.text);
+      if (aiReady(api)) {
+        const ans = await askAI(api, u.raw, 'Hai appena memorizzato questa informazione sull\'utente. Rispondi in modo naturale e personale, mostrando che l\'hai capita.');
+        if (ans) return { say: ans, expect: true };
+      }
+      return { say: api.persona.pick(['Me lo segno, {h}: è bello conoscerla meglio.', 'Annotato. Ne terrò conto.', 'Interessante, me lo ricorderò.']), expect: true };
+    }
+    if (m.intent === 'listLearned') {
+      const L = learnedList(api.store);
+      if (!L.length) return { say: 'Per ora nulla di nuovo, {h}. Se sbaglio mi dica «intendevo…» e imparo.' };
+      const ex = L.slice(0, 3).map((e) => `«${e.p}» vuol dire «${e.c}»`).join('; ');
+      return { say: `Ho imparato ${L.length} modi di dire suoi. Gli ultimi: ${ex}.` };
+    }
+    if (m.intent === 'forgetLearned') {
+      forgetLearned(api.store);
+      return { say: 'Ho azzerato quello che avevo imparato, {h}.' };
+    }
     if (m.intent === 'forgetLast') {
       if (!notes.length) return { say: 'Non c’è nulla da dimenticare, {h}.' };
       const n = notes.pop();

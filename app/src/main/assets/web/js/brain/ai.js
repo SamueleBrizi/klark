@@ -32,6 +32,7 @@ export function buildPrompt({ persona, store, question, context }) {
     `invece di inventare. Oggi è ${now.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ` +
     `sono le ${now.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}.` +
     (store.settings.city ? ` L'utente vive a ${store.settings.city}.` : '') +
+    (store.data.notes && store.data.notes.length ? `\nCose che sai dell'utente (usale quando servono): ${store.data.notes.slice(-15).map((n) => n.text).join('; ')}.` : '') +
     (context ? `\n\nInformazioni utili:\n${String(context).slice(0, MAX_CONTEXT_CHARS)}` : '');
   let p = `<|im_start|>system\n${sys}<|im_end|>\n`;
   for (const t of history(store)) p += `<|im_start|>${t.role}\n${t.text.slice(0, 400)}<|im_end|>\n`;
