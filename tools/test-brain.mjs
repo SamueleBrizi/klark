@@ -1,3 +1,4 @@
+process.env.TZ = 'Europe/Rome'; // orari come sul telefono in Italia
 // Test del cervello di Klark senza telefono: simula rete e dispositivo.
 // Uso: node tools/test-brain.mjs   (gira anche su GitHub Actions prima di compilare)
 
