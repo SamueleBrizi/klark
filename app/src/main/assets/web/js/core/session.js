@@ -125,16 +125,18 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
             if (++silences > 2) break;
             continue;
           }
-          // Silenzio: non chiudo. Se stava aspettando una risposta (gioco, domanda) la richiedo con gentilezza.
+          // Silenzio. Come Alexa: dopo una risposta normale torno in stand by;
+          // se avevo fatto una domanda (gioco, conferma, scelta) aspetto di più e la ricordo una volta.
           silences++;
-          const waitingAnswer = lastReply && (lastReply.expect || lastReply.pending);
-          const limit = waitingAnswer ? 4 : 2;
-          if (silences >= limit) {
-            const myTurn = ++turn;
-            await speak(persona.pick(['Resto in ascolto, mi chiami quando vuole.', 'Vado in stand by. Basta dire Klark.']), null, myTurn);
+          const asked = !!(lastReply && lastReply.pending);
+          if (!asked || silences >= 3) {
+            if (asked) {
+              const myTurn = ++turn;
+              await speak(persona.pick(['Va bene, ne riparliamo dopo.', 'Nessun problema, resto in stand by.']), null, myTurn);
+            }
             break;
           }
-          if (waitingAnswer && silences === 2) {
+          if (silences === 2) {
             const myTurn = ++turn;
             platform.bargeIn(true);
             await speak(persona.pick(['Ci sono ancora, {h}. La ascolto.', 'Prenda pure il suo tempo, aspetto la risposta.']).replace('{h}', persona.H()), null, myTurn);

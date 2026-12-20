@@ -104,7 +104,7 @@ async def main():
                 return True
             errs, log, _ = await run_page(p, 'overlay.html', quiz_steps)
             heard_after = [l for l in log if l.startswith('speak:')]
-            ok = not errs and any('quiz' in l.lower() and ('fine' in l.lower() or 'interrotto' in l.lower()) for l in log) and any('Le opzioni erano' in l for l in log) and 'sessionEnd' in log and log.count('listen') >= 5
+            ok = not errs and any('quiz' in l.lower() and ('fine' in l.lower() or 'interrotto' in l.lower()) for l in log) and any('Le opzioni erano' in l for l in log) and 'sessionEnd' in log and log.count('listen') >= 4
             print(('✅' if ok else '❌'), 'Quiz: silenzi e risposte fuori tema non chiudono; chiude solo con "stand by"', '| errori:', errs[:3]); fails += not ok
             print('     log:', [x[:45] for x in heard_after])
 
