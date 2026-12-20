@@ -25,6 +25,9 @@ jobs:
         with:
           node-version: 20
 
+      - name: Controllo sintassi JavaScript
+        run: for f in $(find app/src/main/assets/web -name '*.js'); do node --check "$f" || exit 1; done
+
       - name: Test del cervello di Klark
         run: node tools/test-brain.mjs
 

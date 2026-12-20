@@ -156,7 +156,6 @@ function nativePlatform(N) {
       },
     },
     bargeIn: (on) => N.bargeIn && N.bargeIn(!!on),
-    },
     wake: {
       supported: true,
       start: () => N.startWakeService(),
