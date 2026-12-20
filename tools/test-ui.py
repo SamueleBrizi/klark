@@ -98,7 +98,7 @@ async def main():
 
             # 4) Gioco: se l'utente sta in silenzio o risponde a caso, Klark NON chiude la conversazione
             async def quiz_steps(pg):
-                await pg.evaluate("window.__heard = ['facciamo un quiz', '__silence', 'che ore sono', '__silence', 'basta', 'vai in stand by']")
+                await pg.evaluate("window.__heard = ['facciamo un quiz', '__silence', 'la mia bicicletta rossa', '__silence', 'basta', 'vai in stand by']")
                 await pg.evaluate('Klark.native.onWake(true)')
                 await pg.wait_for_timeout(5000)
                 return True

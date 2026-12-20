@@ -60,10 +60,31 @@ export class Brain {
   }
 
   /** Elabora una frase e restituisce { say, end?, expect?, leaves?, after?, show? } */
-  async handle(raw) {
+  /** Quanto è sicura la regola migliore per questa frase (0-1), senza eseguirla. */
+  bestScore(u) {
+    const api = this.api();
+    let best = 0;
+    for (const sk of this.skills) {
+      const m = sk.match ? sk.match(u, api) : null;
+      if (m && m.score > best) best = m.score;
+    }
+    return best;
+  }
+
+  async handle(raw, alts = []) {
     // Memoria condivisa tra app e pannello fluttuante: riparto sempre dai dati più recenti
     this.store.reload();
     this.ctx = new Context(this.store.data.ctx);
+    // Il riconoscimento vocale a volte capisce male: se la frase principale non dice nulla di chiaro
+    // e un'alternativa sì, uso l'alternativa (es. "metti la sveglia" capito come "metti la sveglio").
+    if (alts && alts.length && !this.ctx.getPending()) {
+      const main = makeUtterance(raw);
+      if (this.bestScore(main) < 0.6 && !recall(this.store, raw)) {
+        for (const a of alts) {
+          if (this.bestScore(makeUtterance(a)) >= 0.85) { raw = a; break; }
+        }
+      }
+    }
     const u = makeUtterance(raw);
     this.store.addLog('user', u.raw);
     let reply;
@@ -139,7 +160,17 @@ export class Brain {
         this.ctx.clearPending();
         return { say: this.persona.line('cancel') };
       }
-      const sk = this.byId(pending.skill);
+      // giochi e domande "morbide": si escono con una frase naturale o cambiando argomento
+      if (pending.soft) {
+        if (/\b(smettiamo|smetti(?:amola)?|smettila|basta (?:giocare|cosi|con)|non (?:voglio|mi va) piu|non gioco piu|finiamo|finiamola|abbandon\w*|cambiamo argomento|parliamo d'altro|lasciamo perdere|basta gioco|stop gioco|non mi va)\b/.test(u.text)) {
+          this.ctx.clearPending();
+          return { say: this.persona.pick(['Va bene, smettiamo. Di cosa parliamo?', 'D\'accordo, chiudiamo qui il gioco. Cosa facciamo adesso?']), expect: true };
+        }
+        const CHATTY = new Set(['smalltalk', 'conversation', 'mind', 'knowledge', 'greet', 'random']);
+        const other = this.skills.find((sk) => sk.id !== pending.skill && !CHATTY.has(sk.id) && sk.match && (sk.match(u, api) || { score: 0 }).score >= 0.9);
+        if (other) this.ctx.clearPending(); // ha chiesto altro: lascio il gioco e rispondo a quello
+      }
+      const sk = this.ctx.getPending() ? this.byId(pending.skill) : null;
       if (sk && sk.resume) {
         const r = await sk.resume(u, pending, api);
         if (r) {
@@ -194,7 +225,7 @@ export class Brain {
   apply(sk, r) {
     if (!r) return r;
     if (r.last) this.ctx.setLast(sk.id, r.last.intent, r.last.slots, r.last.extra);
-    if (r.pending) this.ctx.setPending({ skill: sk.id, ...r.pending });
+    if (r.pending) this.ctx.setPending({ skill: sk.id, soft: !!sk.softPending, ...r.pending });
     return r;
   }
 }

@@ -145,8 +145,16 @@ class WakeWordService : Service(), RecognitionListener {
     }
 
     /** Durante risposta/elaborazione: ascolta "Klark" per poter interrompere. */
-    fun startBarge(host: BridgeHost) = onMain {
+    /** Parole che Klark sta pronunciando in questo momento: non devono interromperlo. */
+    @Volatile private var ownWords: Set<String> = emptySet()
+    @Volatile private var ownWordsUntil = 0L
+
+    fun startBarge(host: BridgeHost, ignore: String = "") = onMain {
         KlarkBus.bargeHost = host
+        val words = ignore.lowercase().split(Regex("[^\\p{L}]+")).filter { it.length > 1 }.toSet()
+        if (words.isNotEmpty()) { ownWordsUntil = Long.MAX_VALUE; ownWords = words }
+        else ownWordsUntil = System.currentTimeMillis() + 1800 // l'eco della mia voce arriva con un po' di ritardo
+        if (mode == "barge") return@onMain // già in ascolto: aggiorno solo le parole da ignorare
         if (model == null) return@onMain
         startWake()
         sessionActive = true
@@ -347,11 +355,17 @@ class WakeWordService : Service(), RecognitionListener {
             KlarkLog.lastHeard = text
             KlarkBus.heard(text)
         }
-        if (mode == "barge" && real.size <= 3 && real.any { it in STOP_WORDS }) {
+        if (mode == "barge" && System.currentTimeMillis() > ownWordsUntil) ownWords = emptySet()
+        if (mode == "barge") {
+            // la voce di Klark rientra nel microfono: ignoro le parole che sta dicendo lui
+            val mine = real.filter { it in ownWords }
+            if (mine.isNotEmpty() && real.all { it in ownWords || it == "[unk]" }) return
+        }
+        if (mode == "barge" && real.size <= 3 && real.any { it in STOP_WORDS && it !in ownWords }) {
             triggerWake("stop")
             return
         }
-        if (!real.any { it in triggers }) return
+        if (!real.any { it in triggers && !(mode == "barge" && it in ownWords) }) return
         if (final) {
             val conf = triggerConfidence(hypothesis)
             val ok = conf >= MIN_CONF

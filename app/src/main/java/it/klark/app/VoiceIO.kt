@@ -121,6 +121,9 @@ class VoiceIO(private val ctx: Context, private val js: (String) -> Unit) : Reco
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
+            // lascia fare pause naturali mentre si parla
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1300L)
             if (preferOffline) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
         try {
@@ -171,8 +174,11 @@ class VoiceIO(private val ctx: Context, private val js: (String) -> Unit) : Reco
     }
 
     override fun onResults(results: Bundle?) {
-        val best = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
-        js("Klark.native.onListenResult(" + JSONObject.quote(best) + ")")
+        val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: arrayListOf()
+        val best = list.firstOrNull() ?: ""
+        val alts = JSONArray()
+        list.drop(1).take(3).forEach { alts.put(it) }
+        js("Klark.native.onListenResult(" + JSONObject.quote(best) + "," + JSONObject.quote(alts.toString()) + ")")
     }
 
     override fun onPartialResults(partialResults: Bundle?) {

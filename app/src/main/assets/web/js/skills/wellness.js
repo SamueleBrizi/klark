@@ -17,6 +17,7 @@ async function guidedBreathing(api, rounds = 3) {
 
 export default {
   id: 'wellness',
+  softPending: true,
 
   match(u) {
     const t = u.text;

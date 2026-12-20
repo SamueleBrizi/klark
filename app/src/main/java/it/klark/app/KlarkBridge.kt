@@ -164,7 +164,7 @@ class KlarkBridge(private val h: BridgeHost) {
     }
 
     // ---------- Interruzione: "Klark" anche mentre parla o pensa ----------
-    @JavascriptInterface fun bargeIn(on: Boolean) = ui {
-        if (on) WakeWordService.instance?.startBarge(h) else WakeWordService.instance?.pauseForSession()
+    @JavascriptInterface fun bargeIn(on: Boolean, speaking: String) = ui {
+        if (on) WakeWordService.instance?.startBarge(h, speaking) else WakeWordService.instance?.pauseForSession()
     }
 }

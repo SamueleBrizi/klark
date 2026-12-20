@@ -35,8 +35,35 @@ const RULES = [
 
 const SOUNDS = { gatto: 'Miaooo!', cane: 'Bau bau!', mucca: 'Muuu!', gallo: 'Chicchirichì!', pecora: 'Beeee!', leone: 'Roaaar!', lupo: 'Auuuuu!', anatra: 'Qua qua!', asino: 'Ih-oh!', maiale: 'Oink oink!', cavallo: 'Hiiiii!', gufo: 'Uh uh!' };
 
+const STOP_GAME = /\b(basta|stop|fine|smetto|smettiamo|finito|finiamo|esco|non gioco piu|abbandono|mi ritiro)\b/;
+const WITTY = ['Risposta creativa, devo ammetterlo. Ma non è quella giusta.', 'Interessante! Quasi poetico. Però no.', 'Mi piace come ragiona, ma la soluzione è un\'altra.', 'Ah, ci ha provato! Non è quella.'];
+
+function lev(a, b) {
+  const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return dp[b.length];
+}
+/** La risposta contiene una delle soluzioni, anche con un piccolo errore ("ombre", "pettini", "orologgio"). */
+function matches(text, answers) {
+  const words = deaccent(text).split(/\s+/);
+  return answers.some((a) => words.some((w) => w === a || (a.length >= 4 && (w.startsWith(a.slice(0, -1)) || lev(w, a) <= 1))));
+}
+function hintOf(R) {
+  const word = deaccent(R.say.replace(/^(?:il|lo|la|l'|un|una|uno)\s*/i, '').replace(/[!.]/g, '').toLowerCase()).trim();
+  return `Indizio: inizia con la lettera ${word[0].toUpperCase()} ed è una parola di ${word.length} lettere.`;
+}
+
 export default {
   id: 'fun',
+  softPending: true, // durante i giochi si può sempre cambiare argomento
 
   match(u) {
     const t = u.text;
@@ -97,10 +124,14 @@ export default {
     const d = pnd.data || {};
     if (pnd.kind === 'riddle') {
       const R = RIDDLES[d.i];
-      if (/\b(mi arrendo|non lo so|dimmelo|soluzione|risposta|boh|non so)\b/.test(t)) return { say: `Era facile: ${R.say} Vuole un altro indovinello?`, expect: true, pending: { kind: 'again', data: { what: 'riddle' } } };
-      if (R.a.some((x) => t.includes(x))) return { say: `Esatto! ${R.say} Bravissimo, {h}. Un altro?`, expect: true, pending: { kind: 'again', data: { what: 'riddle' } } };
-      if (d.tries >= 1) return { say: `No, era ${R.say.toLowerCase()} Ne vuole un altro?`, expect: true, pending: { kind: 'again', data: { what: 'riddle' } } };
-      return { say: 'Non proprio. Ci riprovi, oppure dica "mi arrendo".', expect: true, pending: { kind: 'riddle', data: { ...d, tries: d.tries + 1 } } };
+      if (STOP_GAME.test(t)) return { say: `Va bene. La soluzione era: ${R.say}`, expect: true };
+      if (/\b(ripeti|non ho capito|come|rileggi|ridimmi)\b/.test(t) && u.words.length <= 4) return { say: R.q, expect: true, pending: pnd };
+      if (/\b(indizio|aiutino|aiuto|suggerimento|dammi una mano)\b/.test(t)) return { say: hintOf(R), expect: true, pending: { kind: 'riddle', data: { ...d, hint: true } } };
+      if (/\b(mi arrendo|non lo so|dimmelo|soluzione|qual e la risposta|boh|non so|non ci arrivo)\b/.test(t)) return { say: `Era: ${R.say} Vuole un altro indovinello?`, expect: true, pending: { kind: 'again', data: { what: 'riddle' } } };
+      if (matches(t, R.a)) return { say: `${api.persona.pick(['Esatto!', 'Bravissimo!', 'Giusto!', 'Indovinato!'])} ${R.say} Un altro?`, expect: true, pending: { kind: 'again', data: { what: 'riddle' } } };
+      if (d.tries >= 2) return { say: `${api.persona.pick(WITTY)} Era: ${R.say} Ne vuole un altro?`, expect: true, pending: { kind: 'again', data: { what: 'riddle' } } };
+      const extra = d.hint ? ' Ci riprovi!' : ' Vuole un indizio? Basta chiederlo.';
+      return { say: api.persona.pick(WITTY) + extra, expect: true, pending: { kind: 'riddle', data: { ...d, tries: d.tries + 1 } } };
     }
     if (pnd.kind === 'again') {
       if (isYes(t) || /\b(altro|altra|ancora|vai)\b/.test(t)) return this.run({ intent: d.what, slots: {} }, u, api);
@@ -109,7 +140,8 @@ export default {
     }
     if (pnd.kind === 'quiz') {
       const Q = QUIZ[d.i];
-      if (/\b(basta|stop|fine|smetto|finito)\b/.test(t)) {
+      if (/\b(ripeti|rileggi|non ho capito)\b/.test(t) && u.words.length <= 4) return { ...askQuiz(d.i, d.score, d.n) };
+      if (STOP_GAME.test(t)) {
         if (!d.n) return { say: 'Quiz interrotto. Quando vuole riprendiamo!', expect: true };
         return { say: `Fine del quiz! Ha totalizzato ${d.score} su ${d.n}. ${d.score >= d.n / 2 ? 'Ottimo risultato!' : 'Andrà meglio la prossima volta.'}`, expect: true };
       }
@@ -128,7 +160,7 @@ export default {
       return { ...q, say: `${feedback} Punteggio: ${score}. Prossima domanda. ${q.say}` };
     }
     if (pnd.kind === 'guess') {
-      if (/\b(mi arrendo|basta|dimmelo)\b/.test(t)) return { say: `Era ${d.n}! Alla prossima.` };
+      if (/\b(mi arrendo|dimmelo)\b/.test(t) || STOP_GAME.test(t)) return { say: `Era ${d.n}! Alla prossima.`, expect: true };
       const g = numFrom(t.match(/\d+/) ? t.match(/\d+/)[0] : t.split(' ').find((w) => numFrom(w) != null));
       if (g == null) return { say: 'Mi dica un numero da 1 a 100.', expect: true, pending: pnd };
       const tries = d.tries + 1;
@@ -137,8 +169,11 @@ export default {
     }
     if (pnd.kind === 'rps') {
       const mine = ['sasso', 'carta', 'forbice'].find((x) => t.includes(x) || (x === 'forbice' && t.includes('forbici')));
-      if (/\b(basta|stop|fine)\b/.test(t)) return { say: `Finale: lei ${d.score[0]}, io ${d.score[1]}. Bella partita!` };
-      if (!mine) return { say: 'Dica sasso, carta o forbice!', expect: true, pending: pnd };
+      if (STOP_GAME.test(t) || isNo(t)) return { say: `Finale: lei ${d.score[0]}, io ${d.score[1]}. ${d.score[0] > d.score[1] ? 'Ha vinto lei, complimenti!' : d.score[0] < d.score[1] ? 'Ho vinto io, ma è stata dura!' : 'Pareggio, bella partita!'}`, expect: true };
+      if (!mine) {
+        if (isYes(t) || /\b(ancora|vai|altra|rigiochiamo)\b/.test(t)) return { say: 'Vai! Sasso, carta o forbice?', expect: true, pending: pnd };
+        return { say: 'Non ho capito la mossa. Dica sasso, carta o forbice, oppure "smettiamo".', expect: true, pending: pnd };
+      }
       const klark = ['sasso', 'carta', 'forbice'][Math.floor(Math.random() * 3)];
       const score = [...d.score];
       let res;

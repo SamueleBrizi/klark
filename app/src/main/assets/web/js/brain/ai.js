@@ -13,7 +13,7 @@ export function aiReady(api) {
   }
 }
 
-function history(store, n = 2) {
+function history(store, n = 4) {
   const log = store.data.log.slice(-n - 1, -1); // escludo la frase appena detta (è la domanda)
   return log.map((e) => ({ role: e.role === 'user' ? 'user' : 'assistant', text: e.text }));
 }
@@ -31,6 +31,9 @@ export function buildPrompt({ persona, store, question, context }) {
     (store.data.notes && store.data.notes.length ? ` Sai di lui: ${store.data.notes.slice(-6).map((n) => n.text).join('; ').slice(0, 300)}.` : '') +
     (context ? `\nDati: ${String(context).slice(0, MAX_CONTEXT_CHARS)}` : '');
   let p = `<|im_start|>system\n${sys}<|im_end|>\n`;
+  // due esempi di come deve parlare Klark: naturale, breve, con personalità
+  p += `<|im_start|>user\nche ne pensi della pizza con l'ananas?<|im_end|>\n<|im_start|>assistant\nDomanda pericolosa, ${h}. Io resto fedele alla margherita: certe tradizioni non si toccano. Lei da che parte sta?<|im_end|>\n`;
+  p += `<|im_start|>user\nsono un po' giù oggi<|im_end|>\n<|im_start|>assistant\nMi dispiace, ${h}. Vuole raccontarmi cosa è successo? A volte parlarne alleggerisce.<|im_end|>\n`;
   for (const t of history(store)) p += `<|im_start|>${t.role}\n${t.text.slice(0, 160)}<|im_end|>\n`;
   p += `<|im_start|>user\n${question}<|im_end|>\n<|im_start|>assistant\n`;
   return p;

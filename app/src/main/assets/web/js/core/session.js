@@ -50,14 +50,16 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
     if (myTurn !== turn) return;
     hud.setState('speaking');
     hud.showKlark(text, show);
+    if (active) platform.bargeIn(true, text); // le parole che dico io non mi interrompono
     await platform.speak(text, voice());
+    if (active) platform.bargeIn(true, '');
   }
 
   /** Una domanda → una risposta. Restituisce la risposta, oppure null se è stata interrotta. */
-  async function respond(text, myTurn) {
+  async function respond(text, myTurn, alts) {
     hud.showUser(text);
     hud.setState('thinking');
-    const pending = brain.handle(text);
+    const pending = brain.handle(text, alts || []);
     const wait = (ms) => new Promise((r) => setTimeout(() => r(true), ms));
     const slow = await Promise.race([pending.then(() => false), wait(1800)]);
     if (slow && myTurn === turn) {
@@ -115,7 +117,7 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
       while (active) {
         hud.setState('listening');
         hud.showUser('', true);
-        const { text, err } = await platform.listen();
+        const { text, err, alts } = await platform.listen();
         if (!active) break;
         if (!text) {
           if (err && !SILENCE.has(err)) {
@@ -147,7 +149,7 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
         const myTurn = ++turn;
         platform.bargeIn(true); // da qui "Klark" interrompe
         const outcome = await Promise.race([
-          respond(text, myTurn).then((r) => ({ reply: r })),
+          respond(text, myTurn, alts).then((r) => ({ reply: r })),
           waitInterrupt().then((k) => ({ interrupted: k })),
         ]);
         interrupt = null;

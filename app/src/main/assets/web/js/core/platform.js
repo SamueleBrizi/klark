@@ -39,12 +39,14 @@ function withTimeout(p, ms, fallback) {
 }
 
 let listenResolve = null;
+let lastAlts = [];
 const aiPartials = new Map();
 function listenDone(text, err) {
   if (listenResolve) {
     const r = listenResolve;
     listenResolve = null;
-    r({ text: text || null, err: err || null });
+    r({ text: text || null, err: err || null, alts: Array.isArray(lastAlts) ? lastAlts : [] });
+    lastAlts = [];
   }
 }
 
@@ -58,8 +60,9 @@ g.Klark.native = {
   onHeard: (t) => emit('heard', t),
   onListenState: (s) => emit('listenState', s),
   onListenPartial: (t) => emit('partial', t),
-  onListenResult: (t) => {
+  onListenResult: (t, alts) => {
     if (t) emit('partial', t);
+    lastAlts = J(alts || '[]') || [];
     listenDone(t, t ? null : '7');
   },
   onListenError: (c) => listenDone(null, String(c)),
@@ -156,7 +159,7 @@ function nativePlatform(N) {
         return withTimeout(p, timeoutMs, { ok: false, error: 'timeout' }).finally(() => aiPartials.delete(id));
       },
     },
-    bargeIn: (on) => N.bargeIn && N.bargeIn(!!on),
+    bargeIn: (on, speaking) => N.bargeIn && N.bargeIn(!!on, speaking || ''),
     wake: {
       supported: true,
       start: () => N.startWakeService(),

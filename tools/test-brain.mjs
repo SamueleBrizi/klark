@@ -304,13 +304,28 @@ await t('aggiungi chiamare il dentista alle cose da fare', 'chiamare il dentista
 await t('raccontami una curiosità', 'Lo sapeva');
 await t('un\'altra', 'Lo sapeva', 'seguito: un\'altra curiosità');
 await t('dimmi un indovinello', '\\?');
-await t('mi arrendo', 'Era facile');
+await t('mi arrendo', 'Era:');
 await t('no', '.+');
 await t('facciamo un quiz', '\\?');
 await t('basta', 'Fine del quiz|Quiz interrotto');
 await t('giochiamo a sasso carta forbice', 'sasso, carta o forbice');
 await t('sasso', 'Io ho fatto');
 await t('basta', 'Finale');
+await t('giochiamo a sasso carta forbice', 'sasso, carta o forbice');
+await t('smettiamo di giocare', 'smettiamo|chiudiamo', 'sasso carta forbice: "smettiamo di giocare" esce dal gioco');
+await t('giochiamo a sasso carta forbice', '.+');
+await t('che ore sono', 'Sono le|È l\'una|mezzogiorno|mezzanotte', 'durante il gioco una domanda diversa ha la precedenza');
+await t('dimmi un indovinello', '\\?');
+await t('dammi un indizio', 'Indizio: inizia con la lettera');
+await t('la torre eiffel', 'Risposta creativa|Interessante|ragiona|provato', 'risposta creativa: Klark risponde con spirito');
+await t('basta', 'soluzione era', 'indovinello: basta');
+{
+  calls.length = 0;
+  const r = await brain.handle('mette la sveglio alle 8', ['metti la sveglia alle 8', 'metti la sveglia alle otto']);
+  const ok = calls.some((x) => x[0] === 'alarm' && x[1] === 8);
+  console.log(`${ok ? '✅' : '❌'} percezione: usa l'interpretazione alternativa giusta\n     → ${r.say}`);
+  if (!ok) fails++;
+}
 await t('pensa a un numero', 'da 1 a 100');
 await t('50', 'Più alto|Più basso|Esatto');
 await t('mi arrendo', 'Era');
