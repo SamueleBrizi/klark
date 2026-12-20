@@ -58,8 +58,12 @@ class WakeWordService : Service(), RecognitionListener {
             "macchina", "telefono", "messaggio", "video", "musica", "gioco", "parla", "ascolta", "guarda", "senti", "dimmi", "fammi",
             "metti", "apri", "chiama", "manda", "scrivi", "ehi", "eh", "ah", "oh", "beh", "mah", "lara", "laura", "luca", "paolo",
             "andrea", "giulia", "sara", "alex", "max", "black", "track", "park", "dark", "mark", "clarissa", "lacrima", "quasi",
-            "qua", "là", "là", "quello", "questo", "niente", "sempre", "mai", "vero", "cioè", "proprio", "comunque", "stasera"
+            "qua", "là", "quello", "questo", "niente", "sempre", "mai", "vero", "cioè", "proprio", "comunque", "stasera",
+            "basta", "stop", "zitto", "zitta", "silenzio", "fermati"
         )
+
+        /** Mentre Klark parla, queste parole lo fermano anche senza dire "Klark". */
+        private val STOP_WORDS = setOf("basta", "stop", "zitto", "zitta", "silenzio", "fermati")
 
         fun start(ctx: Context) {
             ContextCompat.startForegroundService(ctx, Intent(ctx, WakeWordService::class.java))
@@ -343,6 +347,10 @@ class WakeWordService : Service(), RecognitionListener {
             KlarkLog.lastHeard = text
             KlarkBus.heard(text)
         }
+        if (mode == "barge" && real.size <= 3 && real.any { it in STOP_WORDS }) {
+            triggerWake("stop")
+            return
+        }
         if (!real.any { it in triggers }) return
         if (final) {
             val conf = triggerConfidence(hypothesis)
@@ -389,17 +397,17 @@ class WakeWordService : Service(), RecognitionListener {
         if (mode == "listening") startWake()
     }
 
-    private fun triggerWake() {
+    private fun triggerWake(kind: String = "wake") {
         val now = SystemClock.elapsedRealtime()
         if (now - lastWake < 2500) return
         lastWake = now
         if (mode == "barge") {
             // interruzione: blocco la risposta in corso e la conversazione riparte in ascolto
-            KlarkLog.add("INTERROTTO con \"Klark\"")
+            KlarkLog.add(if (kind == "stop") "INTERROTTO con \"basta/stop\"" else "INTERROTTO con \"Klark\"")
             closeAudio()
             mode = "paused"
             beep()
-            KlarkBus.bargeHost?.js("Klark.native.onBarge()")
+            KlarkBus.bargeHost?.js("Klark.native.onBarge('$kind')")
             return
         }
         KlarkLog.add("ATTIVATO (app aperta: ${KlarkBus.activityVisible})")

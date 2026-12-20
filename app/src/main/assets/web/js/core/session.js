@@ -36,7 +36,7 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
   }
 
   // "Klark" detto mentre pensa/parla
-  on('barge', () => {
+  on('barge', (kind) => {
     if (active) {
       platform.stopSpeaking();
       if (platform.ai && platform.ai.cancel) platform.ai.cancel();
@@ -58,15 +58,34 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
     hud.showUser(text);
     hud.setState('thinking');
     const pending = brain.handle(text);
-    const slow = await Promise.race([pending.then(() => false), new Promise((r) => setTimeout(() => r(true), 1800))]);
+    const wait = (ms) => new Promise((r) => setTimeout(() => r(true), ms));
+    const slow = await Promise.race([pending.then(() => false), wait(1800)]);
     if (slow && myTurn === turn) {
       platform.speak(persona.pick(['Un attimo.', 'Ci penso.', 'Vediamo…', 'Un istante.']), voice());
       hud.setState('thinking');
+      // se ci mette ancora, lo dico: mai silenzi lunghi
+      const verySlow = await Promise.race([pending.then(() => false), wait(9000)]);
+      if (verySlow && myTurn === turn) {
+        platform.speak(persona.pick(['Ci sto ragionando, ancora un momento.', 'Sto mettendo insieme le idee.', 'Quasi pronto.']), voice());
+        hud.setState('thinking');
+      }
     }
     const reply = await pending;
     if (myTurn !== turn) return null; // interrotta nel frattempo: non dico nulla
     await speak(reply.say, reply.show, myTurn);
     if (myTurn !== turn) return null;
+    // ragionamento lungo: il resto arriva mentre parlava, lo dico subito dopo
+    if (reply.more) {
+      hud.setState('thinking');
+      const more = await reply.more.catch(() => null);
+      if (myTurn !== turn) return null;
+      if (more) {
+        const filled = more.replace(/\{h\}/g, persona.H());
+        await speak(filled, reply.show, myTurn);
+        hud.showKlark(reply.say + ' ' + filled, reply.show);
+      }
+      if (myTurn !== turn) return null;
+    }
     if (reply.after) {
       try { await reply.after(); } catch (e) { console.error(e); }
     }
@@ -91,6 +110,8 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
         await Promise.race([speak(persona.line('wake'), null, myTurn), waitInterrupt()]);
         interrupt = null;
       }
+      let silences = 0;
+      let lastReply = null;
       while (active) {
         hud.setState('listening');
         hud.showUser('', true);
@@ -101,9 +122,26 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
             hud.setState('error', ERR_TEXT[err] || 'Errore di ascolto (' + err + ')');
             sounds.error();
             await new Promise((r) => setTimeout(r, 1800));
+            if (++silences > 2) break;
+            continue;
           }
-          break;
+          // Silenzio: non chiudo. Se stava aspettando una risposta (gioco, domanda) la richiedo con gentilezza.
+          silences++;
+          const waitingAnswer = lastReply && (lastReply.expect || lastReply.pending);
+          const limit = waitingAnswer ? 4 : 2;
+          if (silences >= limit) {
+            const myTurn = ++turn;
+            await speak(persona.pick(['Resto in ascolto, mi chiami quando vuole.', 'Vado in stand by. Basta dire Klark.']), null, myTurn);
+            break;
+          }
+          if (waitingAnswer && silences === 2) {
+            const myTurn = ++turn;
+            platform.bargeIn(true);
+            await speak(persona.pick(['Ci sono ancora, {h}. La ascolto.', 'Prenda pure il suo tempo, aspetto la risposta.']).replace('{h}', persona.H()), null, myTurn);
+          }
+          continue;
         }
+        silences = 0;
         const myTurn = ++turn;
         platform.bargeIn(true); // da qui "Klark" interrompe
         const outcome = await Promise.race([
@@ -119,6 +157,7 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
         }
         const reply = outcome.reply;
         if (!reply) continue;
+        lastReply = reply;
         if (reply.end || reply.leaves) break;
         if (!reply.expect && !store.settings.continuous) break;
       }

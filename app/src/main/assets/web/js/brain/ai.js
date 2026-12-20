@@ -82,6 +82,44 @@ export async function askAI(api, question, context, { timeoutMs = 20000, sentenc
   return t || null;
 }
 
+/**
+ * Versione "a flusso": restituisce { first, more } appena il modello ha scritto la PRIMA frase.
+ * `more` è una promessa con il resto della risposta (o null), che Klark dice subito dopo.
+ * Così anche i ragionamenti lunghi iniziano a essere detti dopo pochi secondi.
+ */
+export async function askAIStream(api, question, context, { firstTimeoutMs = 15000, totalTimeoutMs = 45000, maxSentences = 4 } = {}) {
+  if (!aiReady(api)) return null;
+  const prompt = buildPrompt({ persona: api.persona, store: api.store, question, context }).replace('MASSIMO due frasi brevi', 'massimo quattro frasi brevi');
+  let firstResolve;
+  const firstP = new Promise((r) => (firstResolve = r));
+  let first = null;
+  const onPartial = (text) => {
+    if (first) return;
+    const clean = String(text).split(/<\|im_end\|>|<\|im_start\|>/)[0];
+    const s = clean.match(SENT) || [];
+    if (s.length >= 1 && s[0].trim().length >= 20) {
+      first = s[0].trim();
+      firstResolve(first);
+    }
+  };
+  const all = api.platform.ai.ask(prompt, onPartial, totalTimeoutMs);
+  const got = await Promise.race([firstP, all.then((r) => (r && r.ok ? cleanAnswer(r.text) : null)), new Promise((r) => setTimeout(() => r(null), firstTimeoutMs))]);
+  if (!got) {
+    if (api.platform.ai.cancel) api.platform.ai.cancel();
+    return null;
+  }
+  if (!first) return { first: cleanAnswer(got), more: Promise.resolve(null) }; // risposta breve: già completa
+  const firstClean = cleanAnswer(first);
+  const more = all.then((r) => {
+    if (!r || !r.ok) return null;
+    const full = String(r.text).split(/<\|im_end\|>|<\|im_start\|>/)[0].replace(/[*#_`>]+/g, '').replace(/\s+/g, ' ').trim();
+    const sentences = (full.match(SENT) || []).map((x) => x.trim()).slice(1, maxSentences);
+    const rest = sentences.join(' ').trim();
+    return rest || null;
+  });
+  return { first: firstClean, more };
+}
+
 /** Riassume per il modello i dati dell'ultimo argomento (es. partite e classifica). */
 export function contextFromLast(last) {
   if (!last || !last.extra) return '';

@@ -307,7 +307,7 @@ await t('dimmi un indovinello', '\\?');
 await t('mi arrendo', 'Era facile');
 await t('no', '.+');
 await t('facciamo un quiz', '\\?');
-await t('basta', 'Fine del quiz');
+await t('basta', 'Fine del quiz|Quiz interrotto');
 await t('giochiamo a sasso carta forbice', 'sasso, carta o forbice');
 await t('sasso', 'Io ho fatto');
 await t('basta', 'Finale');
@@ -329,6 +329,20 @@ await t('mi sento stressato', 'respirazione');
 await t('sono a casa', 'Bentornato|Ben arrivato|Finalmente');
 await t('fai il verso del gatto', 'Miao');
 await t('cosa sai fare', 'quiz');
+await t('ok', (r) => !r.end, '"ok" non chiude la conversazione');
+await t('vai in stand by', (r) => r.end === true, '"vai in stand by" chiude');
+await t('spegniti', (r) => r.end === true);
+aiOn = true;
+aiReply = 'Bella domanda, ci ho pensato a lungo. La risposta breve è sì. Però dipende da tre fattori. Il primo è il budget.';
+understandReply = 'CHAT';
+{
+  const r = await brain.handle('secondo te conviene investire nel mattone');
+  const more = r.more ? await r.more : null;
+  const ok = r.say === 'Bella domanda, ci ho pensato a lungo.' && /risposta breve è sì/.test(more || '');
+  console.log(`${ok ? '✅' : '❌'} ragionamento lungo: dice subito la prima frase, poi il resto\n     → ${r.say} | poi: ${more}`);
+  if (!ok) fails++;
+}
+aiOn = false;
 await t('buonanotte', (r) => r.end === true && /sveglia|Buonanotte|Sogni|Riposi/.test(r.say));
 
 console.log(fails ? `\n${fails} test falliti` : '\nTutti i test superati');

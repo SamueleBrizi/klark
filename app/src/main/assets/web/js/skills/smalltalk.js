@@ -47,7 +47,8 @@ const RULES = [
   { re: /^(?:ci sei|sei li|mi senti|sei sveglio|sei acceso|klark ci sei)\b/, score: 0.9, r: ['Sempre, {h}.', 'Presente e operativo.', 'Ai suoi ordini.'] },
   { re: /\b(?:cosa sai fare|cosa puoi fare|aiuto|help|quali sono i (?:tuoi )?comandi|come funzioni|cosa ti posso chiedere)\b/, score: 0.9, r: [HELP] },
   { re: /^(?:buonanotte|notte|vado a dormire|vado a letto)\b/, score: 0.9, end: true, r: ['Buonanotte, {h}. Veglio io.', 'Riposi bene, {h}. Io resto in ascolto.'] },
-  { re: /^(?:stop|basta|silenzio|zitto|stai zitto|fermati|niente|nulla|lascia stare|annulla|non importa|ok|okay|va bene|perfetto|a posto cosi|tutto qui|e tutto|nient'altro|no grazie|no)$/, score: 0.85, end: true, r: ['Come desidera.', 'Va bene, {h}.', 'Resto in ascolto.'] },
+  { re: /^(?:stop|basta|basta cosi|silenzio|zitto|stai zitto|fermati|niente|nulla|non importa|a posto cosi|tutto qui|e tutto|nient'altro|no grazie|vai in stand ?by|stand ?by|mettiti in stand ?by|spegniti|vai a riposo|riposo|riposati|puoi andare|fine conversazione|fine|chiudi|esci|a dopo|ci sentiamo dopo|ciao ciao)$/, score: 0.9, end: true, r: ['Come desidera. Resto in ascolto.', 'Va bene, {h}. Mi chiami quando vuole.', 'In stand by. Basta dire Klark.'] },
+  { re: /^(?:ok|okay|va bene|perfetto|d'accordo|capito|ottimo|benissimo)$/, score: 0.8, r: ['Bene. C\'è altro, {h}?', 'Perfetto. Altro?'], expect: true },
   { re: /\b(?:sei meglio di|alexa|siri|google assistant|jarvis)\b/, score: 0.7, r: ['Non mi piace fare paragoni, {h}. Ma ammetto di avere un certo stile.', 'Jarvis è un caro collega. Io però ho un nome più corto.'] },
   { re: /\b(?:scemo|stupido|idiota|inutile|fai schifo|incapace)\b/, score: 0.8, r: ['Prendo nota, {h}. Mi dica cosa non è andato e provo a fare meglio.', 'Capito. Riproviamo: cosa le serve esattamente?'] },
   { re: /\b(?:quanti anni hai|quando sei nato|sei giovane)\b/, score: 0.85, r: ['Abbastanza da sapere quello che serve, abbastanza giovane per imparare il resto.'] },
@@ -83,6 +84,6 @@ export default {
       api.store.data.lastJoke = say;
       return { say, last: { intent: 'joke', slots: {} } };
     }
-    return { say, end: !!r.end };
+    return { say, end: !!r.end, expect: !!r.expect };
   },
 };

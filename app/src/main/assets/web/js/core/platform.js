@@ -70,7 +70,7 @@ g.Klark.native = {
   onHttp: (id, json) => settle(id, J(json)),
   onAi: (id, json) => settle(id, J(json)),
   onAiPartial: (id, text) => { const f = aiPartials.get(id); if (f) f(text); },
-  onBarge: () => emit('barge'),
+  onBarge: (kind) => emit('barge', kind || 'wake'),
   onPermissions: (j) => emit('permissions', J(j)),
   onVisibility: (v) => emit('visibility', v),
   onBack: () => emit('back'),

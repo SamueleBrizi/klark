@@ -18,7 +18,7 @@ window.KlarkNative = new Proxy({}, { get(_, name) {
     speak: (text, id) => { __log.push('speak:' + text); setTimeout(() => Klark.native.onSpeakDone(id), window.__speakMs || 30); },
     stopSpeaking: () => __log.push('stopSpeaking'),
     listVoices: () => '[]', setVoice: () => {},
-    listen: () => { const t = __heard.shift(); __log.push('listen'); setTimeout(() => t ? Klark.native.onListenResult(t) : Klark.native.onListenError('7'), 60); },
+    listen: () => { const t = __heard.shift(); __log.push('listen'); setTimeout(() => (t && t !== '__silence') ? Klark.native.onListenResult(t) : Klark.native.onListenError('7'), 60); },
     stopListening: () => {}, sessionStart: () => __log.push('sessionStart'), sessionEnd: () => __log.push('sessionEnd'),
     bargeIn: (on) => __log.push('barge:' + on),
     startWakeService: () => {}, stopWakeService: () => {}, wakeEnabled: () => true, wakeState: () => 'listening',
@@ -96,7 +96,31 @@ async def main():
             print(('✅' if ok else '❌'), 'Interruzione con "Klark" e chiusura con ✕', '| errori:', errs[:3]); fails += not ok
             print('     log:', [x[:40] for x in log[:16]])
 
-            # 4) Pannello SISTEMA si apre senza errori
+            # 4) Gioco: se l'utente sta in silenzio o risponde a caso, Klark NON chiude la conversazione
+            async def quiz_steps(pg):
+                await pg.evaluate("window.__heard = ['facciamo un quiz', '__silence', 'che ore sono', '__silence', 'basta', 'vai in stand by']")
+                await pg.evaluate('Klark.native.onWake(true)')
+                await pg.wait_for_timeout(5000)
+                return True
+            errs, log, _ = await run_page(p, 'overlay.html', quiz_steps)
+            heard_after = [l for l in log if l.startswith('speak:')]
+            ok = not errs and any('quiz' in l.lower() and ('fine' in l.lower() or 'interrotto' in l.lower()) for l in log) and any('Le opzioni erano' in l for l in log) and 'sessionEnd' in log and log.count('listen') >= 5
+            print(('✅' if ok else '❌'), 'Quiz: silenzi e risposte fuori tema non chiudono; chiude solo con "stand by"', '| errori:', errs[:3]); fails += not ok
+            print('     log:', [x[:45] for x in heard_after])
+
+            # 5) "basta" detto mentre parla lo ferma (senza dire Klark)
+            async def stop_steps(pg):
+                await pg.evaluate("window.__heard = ['raccontami una storia', 'che giorno è']; window.__speakMs = 2500")
+                await pg.evaluate('Klark.native.onWake(true)')
+                await pg.wait_for_timeout(3200)
+                await pg.evaluate("Klark.native.onBarge('stop')")
+                await pg.wait_for_timeout(3500)
+                return True
+            errs, log, _ = await run_page(p, 'overlay.html', stop_steps)
+            ok = not errs and 'stopSpeaking' in log and any(l.startswith('speak:Oggi è') for l in log)
+            print(('✅' if ok else '❌'), '"Basta" mentre parla: si ferma e ascolta la domanda dopo', '| errori:', errs[:3]); fails += not ok
+
+            # 6) Pannello SISTEMA si apre senza errori
             async def settings_steps(pg):
                 await pg.click('#btn-settings'); await pg.wait_for_timeout(600)
                 return await pg.evaluate("document.getElementById('settings-body').innerText.length")

@@ -109,7 +109,10 @@ export default {
     }
     if (pnd.kind === 'quiz') {
       const Q = QUIZ[d.i];
-      if (/\b(basta|stop|fine|smetto|finito)\b/.test(t)) return { say: `Fine del quiz! Ha totalizzato ${d.score} su ${d.n}. ${d.score >= d.n / 2 ? 'Ottimo risultato!' : 'Andrà meglio la prossima volta.'}` };
+      if (/\b(basta|stop|fine|smetto|finito)\b/.test(t)) {
+        if (!d.n) return { say: 'Quiz interrotto. Quando vuole riprendiamo!', expect: true };
+        return { say: `Fine del quiz! Ha totalizzato ${d.score} su ${d.n}. ${d.score >= d.n / 2 ? 'Ottimo risultato!' : 'Andrà meglio la prossima volta.'}`, expect: true };
+      }
       const idx = Q.o.findIndex((o) => t.includes(deaccent(o.toLowerCase())));
       const ord = { prima: 0, primo: 0, uno: 0, a: 0, seconda: 1, secondo: 1, due: 1, b: 1, terza: 2, terzo: 2, tre: 2, c: 2 };
       let choice = idx;

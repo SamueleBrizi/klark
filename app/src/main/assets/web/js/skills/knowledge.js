@@ -2,7 +2,7 @@
 // Gratis e senza IA esterna: Klark legge le fonti e riassume le prime frasi.
 
 import { extractText, summarize, sourceName } from '../brain/summarize.js';
-import { askAI, aiReady } from '../brain/ai.js';
+import { askAIStream, aiReady } from '../brain/ai.js';
 import { firstSentences, stripHtml, decodeEntities, stripMarker, FOLLOW_MARKER, isYes, isNo } from '../brain/text.js';
 
 const Q_RE =
@@ -104,9 +104,9 @@ async function webAnswer(q, api) {
       .map((r) => `Da ${r.domain}: ${summarize(extractText(r.html || ''), q, { max: 6, maxChars: 700 }).text || r.sum.text}`)
       .concat(results.slice(0, 4).map((r) => `Estratto ${r.domain}: ${r.snippet}`))
       .join('\n');
-    const ans = await askAI(api, q, `Risultati trovati in rete adesso (usa solo questi per i fatti):\n${material}`);
+    const ans = await askAIStream(api, q, `Risultati trovati in rete adesso (usa solo questi per i fatti):\n${material}`);
     const src = best || results[0];
-    if (ans) return { text: ans, source: src.domain || 'web', url: src.url };
+    if (ans) return { text: ans.first, more: ans.more, source: src.domain || 'web', url: src.url };
   }
 
   let pick;
@@ -155,6 +155,7 @@ export default {
     }
     return {
       say: ans.text,
+      more: ans.more,
       show: { type: 'source', source: ans.source, url: ans.url },
       last: { intent: 'ask', slots: { query: q, subject: subject || q } },
     };
