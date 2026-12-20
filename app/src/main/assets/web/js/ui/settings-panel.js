@@ -31,21 +31,33 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
   function aiSection() {
     const a = (P.ai && P.ai.status()) || {};
     const gb = (n) => (n / 1e9).toFixed(1).replace('.', ',') + ' GB';
-    let ctrl;
-    let sub;
-    if (a.installed) {
-      sub = 'Installato: Klark ragiona, dà pareri e conversa liberamente. Funziona anche offline.';
-      ctrl = `<button class="btn danger" id="ai-delete">ELIMINA</button>`;
-    } else if (a.downloading) {
-      sub = `Download in corso: ${a.progress || 0}% (può continuare anche a schermo spento)`;
-      ctrl = `<span class="btn done">${a.progress || 0}%</span>`;
-    } else {
-      sub = `Modello Qwen 2.5, gratuito e sul telefono (nessun token, nessun costo). Pesa 1,6 GB: meglio col Wi-Fi. Spazio libero: ${gb(a.free || 0)}.`;
-      ctrl = `<button class="btn solid" id="ai-download">SCARICA</button>`;
-    }
+    const models = [
+      { id: 'fast', name: 'Veloce · 0,5 GB', desc: 'Risponde in pochi secondi. Consigliato per questo telefono.' },
+      { id: 'full', name: 'Completo · 1,6 GB', desc: 'Ragiona meglio ma è molto più lento.' },
+    ];
+    const rows = models.map((m) => {
+      const st = a[m.id] || {};
+      let ctrl;
+      let sub = m.desc;
+      if (st.installed) {
+        ctrl = a.active === m.id
+          ? `<span class="btn done">IN USO</span>`
+          : `<button class="btn" data-ai-use="${m.id}">USA</button>`;
+        ctrl += ` <button class="btn danger" data-ai-del="${m.id}">✕</button>`;
+      } else if (st.downloading) {
+        sub = `Download in corso: ${st.progress || 0}%`;
+        ctrl = `<span class="btn done">${st.progress || 0}%</span>`;
+      } else {
+        ctrl = `<button class="btn solid" data-ai-dl="${m.id}">SCARICA</button>`;
+      }
+      return row(m.name, sub, `<span style="display:flex;gap:6px">${ctrl}</span>`);
+    }).join('');
+    const info = a.installed
+      ? `In uso: ${a.active === 'fast' ? 'Veloce' : 'Completo'}${a.backend ? ' · ' + (a.backend === 'GPU' ? 'scheda grafica' : 'processore') : ''}. Spazio libero: ${gb(a.free || 0)}.`
+      : `Gratis, sul telefono, funziona anche offline. Spazio libero: ${gb(a.free || 0)}.`;
     return `<section class="sec"><h3>CERVELLO IA</h3>
-      ${row('Intelligenza conversazionale', sub, ctrl)}
-      <div class="note-box">Con il cervello IA Klark risponde come una persona: ragiona sul contesto («secondo te chi vince?»), spiega i perché, riassume quello che trova in rete. Le risposte libere impiegano qualche secondo; i comandi (chiamate, messaggi, app, sveglie) restano immediati.</div>
+      ${rows}
+      <div class="note-box">${info} Con il cervello IA Klark ragiona sul contesto, dà pareri, spiega i perché e riassume quello che trova in rete. I comandi restano immediati.</div>
     </section>`;
   }
 
@@ -159,13 +171,16 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     q('log-clear').addEventListener('click', () => { if (confirm('Cancellare tutta la cronologia delle conversazioni?')) { store.clearLog(); render(); } });
     q('notes-clear').addEventListener('click', () => { if (confirm('Cancellare tutte le note?')) { store.clearNotes(); render(); } });
     if (q('calib-start')) bindCalibration();
-    if (q('ai-download')) q('ai-download').addEventListener('click', () => {
-      const r = P.ai.download() || {};
-      if (r.msg === 'no_space') hud.toast('Serve almeno 2 GB liberi sul telefono');
+    body.querySelectorAll('[data-ai-dl]').forEach((b) => b.addEventListener('click', () => {
+      const r = P.ai.download(b.dataset.aiDl) || {};
+      if (r.msg === 'no_space') hud.toast('Spazio insufficiente sul telefono');
       else hud.toast('Download avviato: lo vede nelle notifiche');
       setTimeout(render, 1500);
-    });
-    if (q('ai-delete')) q('ai-delete').addEventListener('click', () => { if (confirm('Eliminare il cervello IA? Libera 1,6 GB.')) { P.ai.remove(); setTimeout(render, 800); } });
+    }));
+    body.querySelectorAll('[data-ai-use]').forEach((b) => b.addEventListener('click', () => { P.ai.select(b.dataset.aiUse); hud.toast('Cervello cambiato'); setTimeout(render, 600); }));
+    body.querySelectorAll('[data-ai-del]').forEach((b) => b.addEventListener('click', () => {
+      if (confirm('Eliminare questo cervello IA e liberare spazio?')) { P.ai.remove(b.dataset.aiDel); setTimeout(render, 800); }
+    }));
     if (q('diag-restart')) q('diag-restart').addEventListener('click', () => { P.restartWake(); hud.toast('Riavvio l’ascolto…'); setTimeout(render, 2500); });
     if (q('diag-copy')) q('diag-copy').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(JSON.stringify(P.diagnostics(), null, 1)); hud.toast('Log copiato: incollalo nella chat con Claude'); } catch (e) { hud.toast('Copia non riuscita'); }

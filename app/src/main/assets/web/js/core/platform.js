@@ -39,6 +39,7 @@ function withTimeout(p, ms, fallback) {
 }
 
 let listenResolve = null;
+const aiPartials = new Map();
 function listenDone(text, err) {
   if (listenResolve) {
     const r = listenResolve;
@@ -68,6 +69,8 @@ g.Klark.native = {
   onTtsError: () => emit('ttsError'),
   onHttp: (id, json) => settle(id, J(json)),
   onAi: (id, json) => settle(id, J(json)),
+  onAiPartial: (id, text) => { const f = aiPartials.get(id); if (f) f(text); },
+  onBarge: () => emit('barge'),
   onPermissions: (j) => emit('permissions', J(j)),
   onVisibility: (v) => emit('visibility', v),
   onBack: () => emit('back'),
@@ -140,13 +143,19 @@ function nativePlatform(N) {
     },
     ai: {
       status: () => (N.aiStatus ? J(N.aiStatus()) : { installed: false }),
-      download: () => J(N.aiDownload()),
-      remove: () => N.aiDelete(),
-      ask(prompt) {
+      download: (id) => J(N.aiDownload(id || 'fast')),
+      remove: (id) => N.aiDelete(id || 'full'),
+      select: (id) => N.aiSelect(id),
+      cancel: () => N.aiCancel && N.aiCancel(),
+      /** onPartial(testoFinora) viene chiamata mentre il modello scrive. */
+      ask(prompt, onPartial, timeoutMs = 45000) {
         const { id, p } = waiter('a');
+        if (onPartial) aiPartials.set(id, onPartial);
         N.aiAsk(prompt, id);
-        return withTimeout(p, 90000, { ok: false, error: 'timeout' });
+        return withTimeout(p, timeoutMs, { ok: false, error: 'timeout' }).finally(() => aiPartials.delete(id));
       },
+    },
+    bargeIn: (on) => N.bargeIn && N.bargeIn(!!on),
     },
     wake: {
       supported: true,
@@ -337,7 +346,8 @@ function browserPlatform() {
       nextSystemAlarm: async () => ({ ok: true, at: 0 }),
       clockDismiss: unsupported,
     },
-    ai: { status: () => ({ installed: false }), download: () => ({ ok: false }), remove: () => {}, ask: async () => ({ ok: false }) },
+    ai: { status: () => ({ installed: false }), download: () => ({ ok: false }), remove: () => {}, select: () => {}, cancel: () => {}, ask: async () => ({ ok: false }) },
+    bargeIn: () => {},
     wake: {
       supported: !!SR,
       start() { wakeOn = true; startWakeLoop(); },

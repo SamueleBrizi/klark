@@ -140,17 +140,30 @@ class KlarkBridge(private val h: BridgeHost) {
 
     // ---------- Cervello IA sul telefono ----------
     @JavascriptInterface fun aiStatus(): String = KlarkAI.status(ctx)
-    @JavascriptInterface fun aiDownload(): String = KlarkAI.startDownload(ctx)
-    @JavascriptInterface fun aiDelete() { thread { KlarkAI.delete(ctx) } }
+    @JavascriptInterface fun aiDownload(id: String): String = KlarkAI.startDownload(ctx, id.ifBlank { "fast" })
+    @JavascriptInterface fun aiDelete(id: String) { thread { KlarkAI.delete(ctx, id) } }
+    @JavascriptInterface fun aiSelect(id: String) { KlarkAI.select(ctx, id); KlarkAI.warmUp(ctx) }
+    @JavascriptInterface fun aiCancel() = KlarkAI.cancel()
     @JavascriptInterface fun aiAsk(prompt: String, id: String) {
-        thread {
-            val res = try {
-                JSONObject().put("ok", true).put("text", KlarkAI.ask(ctx, prompt))
-            } catch (t: Throwable) {
-                KlarkLog.add("Errore cervello IA: " + t.javaClass.simpleName + " " + (t.message ?: ""))
-                JSONObject().put("ok", false).put("error", t.message ?: "")
-            }
-            h.js("Klark.native.onAi(" + JSONObject.quote(id) + "," + JSONObject.quote(res.toString()) + ")")
-        }
+        val q = JSONObject.quote(id)
+        var lastSent = 0L
+        KlarkAI.ask(ctx, prompt,
+            { partial ->
+                val now = System.currentTimeMillis()
+                if (now - lastSent > 250) { // non intaso l'interfaccia
+                    lastSent = now
+                    h.js("Klark.native.onAiPartial($q," + JSONObject.quote(partial) + ")")
+                }
+            },
+            { text, err ->
+                val res = if (text != null) JSONObject().put("ok", true).put("text", text)
+                else JSONObject().put("ok", false).put("error", err ?: "error")
+                h.js("Klark.native.onAi($q," + JSONObject.quote(res.toString()) + ")")
+            })
+    }
+
+    // ---------- Interruzione: "Klark" anche mentre parla o pensa ----------
+    @JavascriptInterface fun bargeIn(on: Boolean) = ui {
+        if (on) WakeWordService.instance?.startBarge(h) else WakeWordService.instance?.pauseForSession()
     }
 }

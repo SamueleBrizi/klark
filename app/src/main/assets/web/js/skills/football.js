@@ -203,7 +203,7 @@ async function predict(api, s, now) {
   const extra = `Partite da pronosticare in ${s.leagueName}: ${facts.join('; ')}. Analisi: ${lines.join('; ')}.`;
   const lastP = { intent: 'football', slots: { ...s, kind: 'predict' }, extra };
   if (aiReady(api) && facts.length) {
-    const ans = await askAI(api, 'Dammi il tuo pronostico ragionato su queste partite, in breve.', extra);
+    const ans = await askAI(api, 'Dammi il tuo pronostico ragionato su queste partite, in breve.', extra, { timeoutMs: 10000, sentences: 3 });
     if (ans) return { say: ans, show: SOURCE, last: lastP, expect: true };
   }
   return {

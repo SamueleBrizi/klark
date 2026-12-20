@@ -2,7 +2,7 @@
 // Costruisce il "promemoria" per il modello: chi è Klark, cosa si è detto finora, i dati utili
 // raccolti dalle abilità (partite, classifica, pagine web...) e la domanda dell'utente.
 
-const MAX_CONTEXT_CHARS = 2200;
+const MAX_CONTEXT_CHARS = 900; // prompt corti = risposte molto più veloci sul telefono
 
 export function aiReady(api) {
   try {
@@ -13,7 +13,7 @@ export function aiReady(api) {
   }
 }
 
-function history(store, n = 6) {
+function history(store, n = 2) {
   const log = store.data.log.slice(-n - 1, -1); // escludo la frase appena detta (è la domanda)
   return log.map((e) => ({ role: e.role === 'user' ? 'user' : 'assistant', text: e.text }));
 }
@@ -24,18 +24,14 @@ export function buildPrompt({ persona, store, question, context }) {
   const h = persona.H();
   const name = store.settings.userName ? ` ${store.settings.userName}` : '';
   const sys =
-    `Sei Klark, l'assistente personale vocale${name ? ' di' + name : ''}, nello stile di Jarvis di Iron Man: ` +
-    `intelligente, sicuro di sé, cortese, con un filo di ironia elegante. Dai del lei all'utente e lo chiami "${h}". ` +
-    `Rispondi SEMPRE in italiano corretto e naturale, come in una conversazione a voce: frasi brevi, massimo tre, ` +
-    `niente elenchi, niente simboli, niente emoji, niente markdown. Ragiona sul contesto e sulle informazioni fornite; ` +
-    `se ti chiedono un parere, dallo con convinzione spiegando brevemente il perché. Se un'informazione non c'è, dillo ` +
-    `invece di inventare. Oggi è ${now.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ` +
-    `sono le ${now.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}.` +
-    (store.settings.city ? ` L'utente vive a ${store.settings.city}.` : '') +
-    (store.data.notes && store.data.notes.length ? `\nCose che sai dell'utente (usale quando servono): ${store.data.notes.slice(-15).map((n) => n.text).join('; ')}.` : '') +
-    (context ? `\n\nInformazioni utili:\n${String(context).slice(0, MAX_CONTEXT_CHARS)}` : '');
+    `Sei Klark, assistente vocale in stile Jarvis: intelligente, sicuro, cortese, ironico. Dai del lei e chiami l'utente "${h}"${name ? ` (si chiama${name})` : ''}. ` +
+    `Rispondi in italiano parlato, MASSIMO due frasi brevi, senza elenchi né simboli. Se ti chiedono un parere, dallo con convinzione e un perché. Non inventare fatti. ` +
+    `Oggi è ${now.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}, ore ${now.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}.` +
+    (store.settings.city ? ` Vive a ${store.settings.city}.` : '') +
+    (store.data.notes && store.data.notes.length ? ` Sai di lui: ${store.data.notes.slice(-6).map((n) => n.text).join('; ').slice(0, 300)}.` : '') +
+    (context ? `\nDati: ${String(context).slice(0, MAX_CONTEXT_CHARS)}` : '');
   let p = `<|im_start|>system\n${sys}<|im_end|>\n`;
-  for (const t of history(store)) p += `<|im_start|>${t.role}\n${t.text.slice(0, 400)}<|im_end|>\n`;
+  for (const t of history(store)) p += `<|im_start|>${t.role}\n${t.text.slice(0, 160)}<|im_end|>\n`;
   p += `<|im_start|>user\n${question}<|im_end|>\n<|im_start|>assistant\n`;
   return p;
 }
@@ -54,12 +50,34 @@ export function cleanAnswer(text) {
   return t;
 }
 
-/** Chiede al cervello IA. Restituisce il testo o null. */
-export async function askAI(api, question, context) {
+const SENT = /[^.!?]+[.!?]+(?=\s|$)/g;
+
+/**
+ * Chiede al cervello IA. Appena il modello ha scritto due frasi complete (o ha finito) risponde:
+ * così Klark inizia a parlare dopo pochi secondi invece di aspettare tutta la generazione.
+ * Restituisce il testo, oppure null (IA assente, occupata o troppo lenta).
+ */
+export async function askAI(api, question, context, { timeoutMs = 20000, sentences = 2 } = {}) {
   if (!aiReady(api)) return null;
   const prompt = buildPrompt({ persona: api.persona, store: api.store, question, context });
-  const r = await api.platform.ai.ask(prompt);
-  if (!r || !r.ok) return null;
+  let early = null;
+  let earlyResolve;
+  const earlyP = new Promise((r) => (earlyResolve = r));
+  const onPartial = (text) => {
+    if (early) return;
+    const clean = String(text).split(/<\|im_end\|>|<\|im_start\|>/)[0];
+    const s = clean.match(SENT) || [];
+    if (s.length >= sentences && s.join('').trim().length >= 40) {
+      early = s.slice(0, sentences).join('').trim();
+      earlyResolve({ ok: true, text: early, early: true });
+    }
+  };
+  const r = await Promise.race([api.platform.ai.ask(prompt, onPartial, timeoutMs), earlyP]);
+  if (r && r.early && api.platform.ai.cancel) api.platform.ai.cancel(); // il resto non serve
+  if (!r || !r.ok) {
+    if (r && r.error === 'timeout' && api.platform.ai.cancel) api.platform.ai.cancel();
+    return null;
+  }
   const t = cleanAnswer(r.text);
   return t || null;
 }

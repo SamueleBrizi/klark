@@ -72,9 +72,12 @@ const platform = {
   isNative: true,
   online: () => online,
   autoSendEnabled: () => autoSend,
-  ai: { status: () => ({ installed: aiOn }), ask: async (prompt) => {
+  bargeIn: () => {},
+  ai: { status: () => ({ installed: aiOn }), cancel: () => {}, ask: async (prompt, onPartial) => {
     if (/modulo di comprensione/.test(prompt)) { understandPrompt = prompt; return { ok: true, text: understandReply + '\nspiegazione inutile' }; }
-    lastPrompt = prompt; return { ok: true, text: aiReply + '<|im_end|> spazzatura' }; } },
+    lastPrompt = prompt;
+    if (onPartial) { onPartial(aiReply.slice(0, 10)); onPartial(aiReply + ' Terza frase che non serve.'); }
+    return { ok: true, text: aiReply + '<|im_end|> spazzatura' }; } },
   speak: async () => true,
   http,
   perms: { request: () => calls.push(['perms']) },
@@ -207,7 +210,8 @@ await t('spostala alle 8', (r) => alarms.length === 1 && new Date(alarms[0].at).
 await t('blocca', (r) => alarms.length === 0, '"blocca" elimina quella appena spostata');
 await t('metti una sveglia alle 7', '.+');
 await t('metti una sveglia alle 9', '.+');
-await t('quali sveglie ho?', 'Ne ho 2: .*alle 7:00.*alle 9:00', 'elenco sveglie');
+await t('elimina la sveglia e rimettila alle 12 e 37', (r) => alarms.length === 2 && alarms.some((a) => new Date(a.at).getHours() === 12 && new Date(a.at).getMinutes() === 37), 'elimina e rimettila = sposta');
+await t('quali sveglie ho?', 'Ne ho 2: .*alle (7|9|12):', 'elenco sveglie');
 await t('eliminami le sveglie', (r) => alarms.length === 0 && /Eliminate tutte le 2/.test(r.say), 'elimina tutte le sveglie');
 await t('cancella la sveglia', 'Orologio', 'nessuna sveglia mia: propone quelle dell\'Orologio');
 await t('no', '.+');

@@ -1,4 +1,8 @@
 // Gestisce una conversazione: ascolta -> capisce -> risponde -> (se serve) ascolta ancora.
+// Mentre Klark pensa o parla resta in ascolto della parola "Klark": se la dici si interrompe
+// subito e ti ascolta. Se chiudi il pannello tutto si ferma e nessuna risposta arriva in ritardo.
+
+import { on } from './platform.js';
 
 const SILENCE = new Set(['6', '7', 'no-speech', 'aborted', 'stopped', 'replaced', 'timeout']);
 const ERR_TEXT = {
@@ -13,27 +17,56 @@ const ERR_TEXT = {
 
 export function createSession({ platform, brain, store, hud, sounds, persona }) {
   let active = false;
-  let speaking = false;
+  let turn = 0; // ogni domanda ha un numero: le risposte "vecchie" vengono scartate
+  let interrupt = null; // risolve la turnazione in corso quando arriva "Klark" o la chiusura
 
-  async function speak(text, show) {
-    hud.setState('speaking');
-    hud.showKlark(text, show);
-    speaking = true;
-    await platform.speak(text, { rate: store.settings.rate, pitch: store.settings.pitch });
-    speaking = false;
+  const voice = () => ({ rate: store.settings.rate, pitch: store.settings.pitch });
+
+  function waitInterrupt() {
+    return new Promise((r) => (interrupt = r));
+  }
+  function fireInterrupt(kind) {
+    if (interrupt) {
+      const r = interrupt;
+      interrupt = null;
+      r(kind);
+      return true;
+    }
+    return false;
   }
 
-  async function respond(text) {
+  // "Klark" detto mentre pensa/parla
+  on('barge', () => {
+    if (active) {
+      platform.stopSpeaking();
+      if (platform.ai && platform.ai.cancel) platform.ai.cancel();
+      fireInterrupt('barge');
+    } else {
+      start({ fromWake: true, background: platform.isService && platform.isService() });
+    }
+  });
+
+  async function speak(text, show, myTurn) {
+    if (myTurn !== turn) return;
+    hud.setState('speaking');
+    hud.showKlark(text, show);
+    await platform.speak(text, voice());
+  }
+
+  /** Una domanda → una risposta. Restituisce la risposta, oppure null se è stata interrotta. */
+  async function respond(text, myTurn) {
     hud.showUser(text);
     hud.setState('thinking');
     const pending = brain.handle(text);
-    const slow = await Promise.race([pending.then(() => false), new Promise((r) => setTimeout(() => r(true), 1600))]);
-    if (slow) {
-      platform.speak(persona.pick(['Un attimo.', 'Ci penso.', 'Vediamo…', 'Un istante, {h}.']).replace('{h}', persona.H()), { rate: store.settings.rate, pitch: store.settings.pitch });
+    const slow = await Promise.race([pending.then(() => false), new Promise((r) => setTimeout(() => r(true), 1800))]);
+    if (slow && myTurn === turn) {
+      platform.speak(persona.pick(['Un attimo.', 'Ci penso.', 'Vediamo…', 'Un istante.']), voice());
       hud.setState('thinking');
     }
     const reply = await pending;
-    await speak(reply.say, reply.show);
+    if (myTurn !== turn) return null; // interrotta nel frattempo: non dico nulla
+    await speak(reply.say, reply.show, myTurn);
+    if (myTurn !== turn) return null;
     if (reply.after) {
       try { await reply.after(); } catch (e) { console.error(e); }
     }
@@ -42,8 +75,9 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
 
   async function start({ fromWake = false, background = false } = {}) {
     if (active) {
-      // Toccare il reattore mentre parla: interrompe e torna ad ascoltare
-      if (speaking) platform.stopSpeaking();
+      // tocco sul reattore mentre parla/pensa: interrompo e torno ad ascoltare
+      platform.stopSpeaking();
+      fireInterrupt('barge');
       return;
     }
     active = true;
@@ -51,7 +85,12 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
     platform.keepScreenOn(true);
     if (!(fromWake && platform.isNative)) sounds.wake(); // su Android il bip lo fa già il servizio
     try {
-      if (fromWake && store.settings.greetOnWake) await speak(persona.line('wake'));
+      if (fromWake && store.settings.greetOnWake) {
+        const myTurn = ++turn;
+        platform.bargeIn(true);
+        await Promise.race([speak(persona.line('wake'), null, myTurn), waitInterrupt()]);
+        interrupt = null;
+      }
       while (active) {
         hud.setState('listening');
         hud.showUser('', true);
@@ -65,7 +104,21 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
           }
           break;
         }
-        const reply = await respond(text);
+        const myTurn = ++turn;
+        platform.bargeIn(true); // da qui "Klark" interrompe
+        const outcome = await Promise.race([
+          respond(text, myTurn).then((r) => ({ reply: r })),
+          waitInterrupt().then((k) => ({ interrupted: k })),
+        ]);
+        interrupt = null;
+        if (outcome.interrupted) {
+          turn++; // la risposta in corso, se arriva, viene ignorata
+          if (outcome.interrupted === 'cancel' || !active) break;
+          sounds.listen();
+          continue; // "Klark": torno subito ad ascoltare
+        }
+        const reply = outcome.reply;
+        if (!reply) continue;
         if (reply.end || reply.leaves) break;
         if (!reply.expect && !store.settings.continuous) break;
       }
@@ -73,10 +126,12 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
       console.error(e);
     } finally {
       active = false;
+      interrupt = null;
       platform.sessionEnd();
       platform.keepScreenOn(false);
       hud.setState('idle');
-      if (document.getElementById('user-text').classList.contains('partial')) hud.showUser('');
+      const u = document.getElementById('user-text');
+      if (u && u.classList.contains('partial')) hud.showUser('');
       sounds.sleep();
       if (background && platform.wokeFromBackground()) setTimeout(() => platform.goBackground(), 1200);
     }
@@ -87,20 +142,23 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
     if (!text.trim()) return;
     if (active) cancel();
     platform.sessionStart();
+    const myTurn = ++turn;
     try {
-      const reply = await respond(text);
-      hud.setState('idle');
-      return reply;
+      return await respond(text, myTurn);
     } finally {
       platform.sessionEnd();
       hud.setState('idle');
     }
   }
 
+  /** Chiusura del pannello o stop: ferma ascolto, voce, IA, e scarta le risposte in arrivo. */
   function cancel() {
-    active = false;
+    turn++;
     platform.stopListening();
     platform.stopSpeaking();
+    if (platform.ai && platform.ai.cancel) platform.ai.cancel();
+    fireInterrupt('cancel');
+    active = false;
   }
 
   return {

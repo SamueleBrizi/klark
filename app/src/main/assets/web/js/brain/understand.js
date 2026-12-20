@@ -18,14 +18,10 @@ export const COMMANDS = [
 ];
 
 const EXAMPLES = [
-  ['togli la sveglia che avevo messo', 'elimina tutte le sveglie'],
   ['non voglio più svegliarmi alle sette', 'elimina la sveglia delle 7:00'],
-  ['fai suonare il telefono tra un quarto d\'ora', 'timer di 15 minuti'],
   ['c\'è troppo casino, abbassa', 'abbassa il volume'],
   ['fammi sentire un po\' di Vasco', 'metti Vasco Rossi su spotify'],
-  ['scrivi alla mia ragazza su whatsapp che la amo', 'manda un messaggio a amore su whatsapp che ti amo'],
   ['come te la passi?', 'CHAT'],
-  ['secondo te è meglio la pizza o il sushi?', 'CHAT'],
 ];
 
 function buildPrompt(text, lastTurns) {
@@ -45,8 +41,10 @@ function buildPrompt(text, lastTurns) {
 /** Restituisce { command } oppure { chat: true } oppure null se l'IA non c'è o fallisce. */
 export async function understand(api, text) {
   if (!aiReady(api)) return null;
-  const log = api.store.data.log.slice(-4, -1).map((e) => (e.role === 'user' ? 'Utente: ' : 'Klark: ') + e.text.slice(0, 120)).join(' | ');
-  const r = await api.platform.ai.ask(buildPrompt(text, log));
+  if (String(text).split(/\s+/).length > 14) return null; // frasi lunghe = conversazione, non comandi
+  const log = api.store.data.log.slice(-3, -1).map((e) => (e.role === 'user' ? 'Utente: ' : 'Klark: ') + e.text.slice(0, 80)).join(' | ');
+  const r = await api.platform.ai.ask(buildPrompt(text, log), null, 12000);
+  if (r && r.error === 'timeout' && api.platform.ai.cancel) api.platform.ai.cancel();
   if (!r || !r.ok) return null;
   const line = String(r.text || '').split(/<\|im_end\|>|\n/)[0].replace(/^["'«\s-]+|["'»\s.]+$/g, '').trim();
   if (!line) return null;

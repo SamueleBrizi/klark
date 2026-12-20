@@ -140,6 +140,15 @@ class WakeWordService : Service(), RecognitionListener {
         }
     }
 
+    /** Durante risposta/elaborazione: ascolta "Klark" per poter interrompere. */
+    fun startBarge(host: BridgeHost) = onMain {
+        KlarkBus.bargeHost = host
+        if (model == null) return@onMain
+        startWake()
+        sessionActive = true
+        mode = "barge"
+    }
+
     fun reload() = onMain {
         if (mode == "listening") startWake()
     }
@@ -233,6 +242,7 @@ class WakeWordService : Service(), RecognitionListener {
                 model = m
                 KlarkLog.add("Modello vocale caricato, parole: " + KlarkPrefs.wakeWords(this).joinToString(", "))
                 startWake()
+                KlarkAI.warmUp(this) // carica il cervello IA in anticipo
             },
             { e ->
                 mode = "error"
@@ -349,7 +359,7 @@ class WakeWordService : Service(), RecognitionListener {
     }
 
     override fun onPartialResult(hypothesis: String?) {
-        if (mode == "listening" && onPartial) check(parse(hypothesis, "partial"), false)
+        if ((mode == "listening" && onPartial) || mode == "barge") check(parse(hypothesis, "partial"), false)
     }
 
     override fun onResult(hypothesis: String?) {
@@ -364,7 +374,7 @@ class WakeWordService : Service(), RecognitionListener {
         val text = parse(hypothesis, "text")
         if (mode == "calibrating") {
             if (text.isNotBlank()) KlarkBus.calibration(text)
-        } else if (mode == "listening") {
+        } else if (mode == "listening" || mode == "barge") {
             check(text, true, hypothesis)
         }
     }
@@ -383,6 +393,15 @@ class WakeWordService : Service(), RecognitionListener {
         val now = SystemClock.elapsedRealtime()
         if (now - lastWake < 2500) return
         lastWake = now
+        if (mode == "barge") {
+            // interruzione: blocco la risposta in corso e la conversazione riparte in ascolto
+            KlarkLog.add("INTERROTTO con \"Klark\"")
+            closeAudio()
+            mode = "paused"
+            beep()
+            KlarkBus.bargeHost?.js("Klark.native.onBarge()")
+            return
+        }
         KlarkLog.add("ATTIVATO (app aperta: ${KlarkBus.activityVisible})")
         closeAudio()
         mode = "paused"

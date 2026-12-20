@@ -22,6 +22,9 @@ export default {
     const isTimer = /\b(timer|conto alla rovescia|countdown)\b/.test(t);
     if (isAlarm || isTimer) {
       const kind = isTimer && !isAlarm ? 'timer' : 'alarm';
+      if ((VERB.remove.test(t) || VERB.stop.test(t)) && /\b(rimett\w*|mettil[ae]|mettine|rifall[ae]|reimpost\w*|crean[ae]|una nuova|un'altra|e mett\w*|e impost\w*)\b/.test(t) && parseClock(t)) {
+        return { score: 0.96, intent: 'alarmMove', slots: { kind } };
+      }
       if (VERB.stop.test(t) && !VERB.remove.test(t) && !/\b(alle|tutte)\b/.test(t)) return { score: 0.95, intent: 'stopAlarm', slots: { kind } };
       if (VERB.remove.test(t) || (VERB.stop.test(t) && /\b(alle|tutte)\b/.test(t))) return { score: 0.95, intent: 'alarmDelete', slots: { kind } };
       if (VERB.move.test(t) && parseClock(t)) return { score: 0.95, intent: 'alarmMove', slots: { kind } };
@@ -127,7 +130,7 @@ export default {
     if (m.intent === 'alarmList') return listAlarms(m.slots.kind, api);
     if (m.intent === 'alarmDelete') return deleteAlarms(m, u, api);
     if (m.intent === 'alarmMove') {
-      const c = parseClock(t.replace(/^(?:e\s+)?(?:spostal[ae]|cambial[ae]|facciamo|meglio)\s+/, '').replace(/^(?=\d)/, 'alle '));
+      const c = parseClock(t.replace(/^(?:e\s+)?(?:spostal[ae]|cambial[ae]|facciamo|meglio)\s+/, '').replace(/^(?=\d)/, 'alle ').replace(/\b(\d{1,2}) e (\d{2})\b/, '$1:$2'));
       if (!c) return { say: 'A che ora la sposto, {h}?', expect: true, pending: { kind: 'alarmTime' } };
       const list = await alarmItems(api, 'alarm');
       const target = m.slots.id != null ? list.find((a) => a.id === m.slots.id) : list[0];

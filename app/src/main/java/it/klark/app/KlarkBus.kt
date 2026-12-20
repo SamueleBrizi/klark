@@ -12,6 +12,7 @@ object KlarkBus {
     var onState: ((String) -> Unit)? = null
     var onCalibration: ((String) -> Unit)? = null
     var onHeard: ((String) -> Unit)? = null
+    @Volatile var bargeHost: BridgeHost? = null
 
     fun heard(text: String) {
         onHeard?.invoke(text)
