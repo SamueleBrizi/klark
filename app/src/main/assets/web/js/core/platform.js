@@ -147,6 +147,7 @@ function nativePlatform(N) {
       remove: (id) => N.aiDelete(id || 'full'),
       select: (id) => N.aiSelect(id),
       cancel: () => N.aiCancel && N.aiCancel(),
+      gpu: (on) => N.aiGpu && N.aiGpu(!!on),
       /** onPartial(testoFinora) viene chiamata mentre il modello scrive. */
       ask(prompt, onPartial, timeoutMs = 45000) {
         const { id, p } = waiter('a');

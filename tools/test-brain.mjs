@@ -61,6 +61,9 @@ function http(url) {
   else if (url.includes('site.api.espn.com') && url.includes('/ita.1/')) body = JSON.stringify(espnDay(url));
   else if (url.includes('site.api.espn.com')) body = JSON.stringify({ events: [] });
   else if (url.includes('torrepisa.example')) body = '<html><head><script>var x=1</script></head><body><nav>Menu Home Contatti</nav><p>Accetta i cookie per continuare la navigazione sul sito.</p><p>La Torre di Pisa è il campanile della cattedrale di Santa Maria Assunta, famosa nel mondo per la sua pendenza.</p><p>La torre è alta circa 56 metri e pesa circa 14.500 tonnellate, con una pendenza di circa quattro gradi.</p><footer>Copyright</footer></body></html>';
+  else if (url.includes('frankfurter')) body = JSON.stringify({ amount: 50, base: 'EUR', rates: { USD: 54.3 } });
+  else if (url.includes('coingecko')) body = JSON.stringify({ bitcoin: { eur: 91234.5, eur_24h_change: -1.8 } });
+  else if (url.includes('mymemory')) body = JSON.stringify({ responseData: { translatedText: /langpair=it\|en/.test(decodeURIComponent(url)) ? 'Good morning' : 'Buongiorno' } });
   else if (url.includes('duckduckgo') && /torre/.test(decodeURIComponent(url))) body = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Ftorrepisa.example%2Finfo">Torre</a><a class="result__snippet" href="x">Scopri tutto sulla torre pendente più famosa del mondo, orari e biglietti.</a>';
   else if (url.includes('duckduckgo')) body = '<div class="result"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.esempio.it%2Fpagina&amp;rut=x">Titolo</a><a class="result__snippet" href="x">19 dic 2026 — Sergio <b>Mattarella</b> ha 85 anni ed è il presidente della Repubblica Italiana dal 2015.</a></div>';
   else if (url.includes('news.google.com')) body = '<rss><channel><title>Top</title><item><title>Prima notizia del giorno - Ansa</title></item><item><title><![CDATA[Seconda notizia & altro - Corriere]]></title></item><item><title>Terza notizia - Rai</title></item><item><title>Quarta - Sky</title></item></channel></rss>';
@@ -286,6 +289,47 @@ await t('chiama mamma', (r, c) => c.some((x) => x[0] === 'call' && x[1] === '333
 online = true;
 await t('ricordami di comprare il latte alle 18', (r, c) => c.some((x) => x[0] === 'alarm' && x[1] === 18));
 await t('cosa ti ho detto del latte', 'comprare il latte');
+
+// --- tante funzioni nuove ---
+store.set('city', 'Civitavecchia');
+await t('buongiorno', (r) => /Buongiorno|Buon pomeriggio|Buonasera|Buonanotte/.test(r.say) && /Civitavecchia/.test(r.say) && /notizia/.test(r.say), 'routine del buongiorno: saluto, meteo, notizia');
+await t('saluta Marco', 'Ciao Marco|Ehi Marco|saluto speciale a Marco');
+await t('saluta tutti', 'tutti|presenti');
+await t('presentati a mia nonna', 'Sono Klark');
+await t('aggiungi latte e uova alla lista della spesa', 'Aggiunto alla lista della spesa: latte e uova');
+await t('metti anche il pane nella spesa', 'pane');
+await t('cosa c\'è nella lista della spesa?', 'latte, uova e pane');
+await t('ho preso il latte', 'Tolto latte');
+await t('aggiungi chiamare il dentista alle cose da fare', 'chiamare il dentista');
+await t('raccontami una curiosità', 'Lo sapeva');
+await t('un\'altra', 'Lo sapeva', 'seguito: un\'altra curiosità');
+await t('dimmi un indovinello', '\\?');
+await t('mi arrendo', 'Era facile');
+await t('no', '.+');
+await t('facciamo un quiz', '\\?');
+await t('basta', 'Fine del quiz');
+await t('giochiamo a sasso carta forbice', 'sasso, carta o forbice');
+await t('sasso', 'Io ho fatto');
+await t('basta', 'Finale');
+await t('pensa a un numero', 'da 1 a 100');
+await t('50', 'Più alto|Più basso|Esatto');
+await t('mi arrendo', 'Era');
+await t('raccontami una storia', '.{80,}');
+await t('quanti dollari sono 50 euro', '50 euro sono circa 54,3 dollari');
+await t('10 miglia in chilometri', '10 miglia sono 16,1 chilometri');
+await t('30 gradi celsius in fahrenheit', '86 Fahrenheit');
+await t('che ore sono a New York', 'A New York sono le');
+await t('quanto vale il bitcoin', 'bitcoin vale circa 91.23');
+await t('dividi 120 euro per 4', '30 euro a testa');
+await t('sconto del 20% su 80', 'paga 64 euro');
+await t('come si dice buongiorno in inglese', 'In inglese si dice: Good morning');
+await t('che giorno della settimana era il 2 giugno 1946', 'domenica');
+await t('aiutami a rilassarmi', 'respiri profondi');
+await t('mi sento stressato', 'respirazione');
+await t('sono a casa', 'Bentornato|Ben arrivato|Finalmente');
+await t('fai il verso del gatto', 'Miao');
+await t('cosa sai fare', 'quiz');
+await t('buonanotte', (r) => r.end === true && /sveglia|Buonanotte|Sogni|Riposi/.test(r.say));
 
 console.log(fails ? `\n${fails} test falliti` : '\nTutti i test superati');
 process.exit(fails ? 1 : 0);

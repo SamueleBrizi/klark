@@ -143,7 +143,8 @@ class KlarkBridge(private val h: BridgeHost) {
     @JavascriptInterface fun aiDownload(id: String): String = KlarkAI.startDownload(ctx, id.ifBlank { "fast" })
     @JavascriptInterface fun aiDelete(id: String) { thread { KlarkAI.delete(ctx, id) } }
     @JavascriptInterface fun aiSelect(id: String) { KlarkAI.select(ctx, id); KlarkAI.warmUp(ctx) }
-    @JavascriptInterface fun aiCancel() = KlarkAI.cancel()
+    @JavascriptInterface fun aiCancel() = KlarkAI.cancel(ctx)
+    @JavascriptInterface fun aiGpu(on: Boolean) = KlarkAI.setGpu(ctx, on)
     @JavascriptInterface fun aiAsk(prompt: String, id: String) {
         val q = JSONObject.quote(id)
         var lastSent = 0L

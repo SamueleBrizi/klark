@@ -53,10 +53,15 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
       return row(m.name, sub, `<span style="display:flex;gap:6px">${ctrl}</span>`);
     }).join('');
     const info = a.installed
-      ? `In uso: ${a.active === 'fast' ? 'Veloce' : 'Completo'}${a.backend ? ' · ' + (a.backend === 'GPU' ? 'scheda grafica' : 'processore') : ''}. Spazio libero: ${gb(a.free || 0)}.`
+      ? `In uso: ${a.active === 'fast' ? 'Veloce' : 'Completo'}${a.backend ? ' · ' + (a.backend === 'GPU' ? 'scheda grafica' : 'processore') : ''}.${speed} Spazio libero: ${gb(a.free || 0)}.`
       : `Gratis, sul telefono, funziona anche offline. Spazio libero: ${gb(a.free || 0)}.`;
+    const gpuRow = a.installed
+      ? row('Usa la scheda grafica', a.gpuFailed ? 'Disattivata in automatico: su questo telefono la GPU dava problemi.' : 'Più veloce. Se dà problemi, Klark passa da solo al processore.', `<label class="switch"><input type="checkbox" id="ai-gpu" ${a.gpu && !a.gpuFailed ? 'checked' : ''}><span></span></label>`)
+      : '';
+    const speed = a.lastMs ? ` Ultima risposta in ${(a.lastMs / 1000).toFixed(1).replace('.', ',')} s.` : '';
     return `<section class="sec"><h3>CERVELLO IA</h3>
       ${rows}
+      ${gpuRow}
       <div class="note-box">${info} Con il cervello IA Klark ragiona sul contesto, dà pareri, spiega i perché e riassume quello che trova in rete. I comandi restano immediati.</div>
     </section>`;
   }
@@ -177,6 +182,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
       else hud.toast('Download avviato: lo vede nelle notifiche');
       setTimeout(render, 1500);
     }));
+    if (q('ai-gpu')) q('ai-gpu').addEventListener('change', (e) => { if (P.ai.gpu) P.ai.gpu(e.target.checked); hud.toast('Impostazione salvata'); });
     body.querySelectorAll('[data-ai-use]').forEach((b) => b.addEventListener('click', () => { P.ai.select(b.dataset.aiUse); hud.toast('Cervello cambiato'); setTimeout(render, 600); }));
     body.querySelectorAll('[data-ai-del]').forEach((b) => b.addEventListener('click', () => {
       if (confirm('Eliminare questo cervello IA e liberare spazio?')) { P.ai.remove(b.dataset.aiDel); setTimeout(render, 800); }

@@ -82,6 +82,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Cervello IA in un processo separato: se si chiude, Klark continua a funzionare -->
+        <service
+            android:name=".KlarkAIService"
+            android:exported="false"
+            android:process=":ai" />
+
         <receiver
             android:name=".KlarkAlarmReceiver"
             android:exported="false" />

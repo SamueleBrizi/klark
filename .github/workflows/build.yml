@@ -31,6 +31,11 @@ jobs:
       - name: Test del cervello di Klark
         run: node tools/test-brain.mjs
 
+      - name: Prova automatica dell'interfaccia (app e pannello)
+        run: |
+          pip install --quiet playwright
+          python3 tools/test-ui.py
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

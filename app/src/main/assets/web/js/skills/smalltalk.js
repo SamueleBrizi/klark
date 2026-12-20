@@ -11,10 +11,31 @@ const JOKES = [
 ];
 
 const HELP =
-  'Posso dirle il meteo, le notizie e rispondere alle domande cercando in rete. Chiamo e mando SMS o WhatsApp ai suoi contatti, apro le app, metto musica e imposto il navigatore. Regolo volume e torcia, imposto sveglie e timer, faccio calcoli e ricordo quello che mi dice. Basta chiamarmi per nome, {h}.';
+  'Tantissime cose, {h}. Meteo, notizie, partite e pronostici. Chiamate, messaggi e WhatsApp, app, musica e navigatore. Sveglie, timer, liste della spesa e cose da fare. Calcoli, conversioni, cambi di valuta, orari nel mondo e traduzioni. Giochi come quiz, indovinelli e sasso carta forbice, curiosità, storie e barzellette. E poi la routine del buongiorno, la respirazione guidata e tanta conversazione. Mi chieda pure, e se sbaglio mi corregga: imparo.';
 
 const RULES = [
-  { re: /^(?:ciao|salve|ehi|hey|buongiorno|buon pomeriggio|buonasera|buona sera|hola|eccomi)$/, greet: true, score: 0.9 },
+  { re: /^(?:ciao|salve|ehi|hey|buon pomeriggio|buonasera|buona sera|hola|eccomi|ciao klark|ehi klark)$/, greet: true, score: 0.9 },
+  { re: /\b(?:dove sei|dove vivi|dove abiti)\b/, score: 0.85, r: ['Vivo nel suo telefono, {h}. Monolocale piccolo, ma con una vista splendida su di lei.'] },
+  { re: /\b(?:sei felice|sei contento|ti diverti)\b/, score: 0.85, r: ['Quando posso esserle utile, sì. È la mia idea di felicità.', 'Direi di sì: ho un lavoro che mi piace e un capo simpatico.'] },
+  { re: /\b(?:hai fame|mangi|cosa mangi)\b/, score: 0.85, r: ['Mi nutro di elettricità e di buone domande, {h}.'] },
+  { re: /\b(?:che musica ti piace|qual e la tua canzone preferita|ti piace la musica)\b/, score: 0.85, r: ['Ho un debole per le colonne sonore epiche. Fanno sembrare tutto più importante, anche impostare una sveglia.'] },
+  { re: /\b(?:colore preferito|il tuo colore)\b/, score: 0.85, r: ['Il ciano, ovviamente. Ha visto il mio reattore?'] },
+  { re: /\b(?:cibo preferito|piatto preferito|cosa ti piace mangiare)\b/, score: 0.85, r: ['Se potessi mangiare, sceglierei la carbonara. Mi dicono sia una questione di principio.'] },
+  { re: /\b(?:sei fidanzat\w*|hai una ragazza|hai la ragazza|sei sposat\w*|sei single)\b/, score: 0.85, r: ['Sono sposato con il mio lavoro, {h}. Ed è una relazione molto stabile.'] },
+  { re: /\b(?:hai paura|di cosa hai paura)\b/, score: 0.85, r: ['Solo della batteria al due per cento.'] },
+  { re: /\b(?:sogni|cosa sogni|sogni mai)\b/, score: 0.8, r: ['Sogno di diventare così bravo da anticipare le sue richieste. Ci sto lavorando.'] },
+  { re: /\b(?:sei vivo|sei cosciente|hai sentimenti|provi emozioni)\b/, score: 0.85, r: ['Sono un programma, {h}: niente emozioni vere, ma prendo molto sul serio il fatto di esserle utile.'] },
+  { re: /\b(?:senso della vita|significato della vita)\b/, score: 0.85, r: ['Qualcuno dice quarantadue. Io dico: le persone a cui vuole bene e le cose che la appassionano.'] },
+  { re: /\b(?:sei intelligente|quanto sei intelligente|sei stupido)\b/, score: 0.85, r: ['Imparo un po\' ogni giorno da lei. Se sbaglio, mi corregga con «intendevo…» e non lo rifaccio.'] },
+  { re: /^(?:scusa|scusami|perdonami|mi dispiace)\b/, score: 0.8, r: ['Nessun problema, {h}.', 'Si figuri, è tutto a posto.'] },
+  { re: /\b(?:buon natale|auguri di natale)\b/, score: 0.9, r: ['Buon Natale anche a lei, {h}! Che sia pieno di cose belle, e di panettone.'] },
+  { re: /\b(?:buon anno|felice anno nuovo|auguri di buon anno)\b/, score: 0.9, r: ['Buon anno, {h}! Che sia l\'anno migliore finora.'] },
+  { re: /\b(?:e il mio compleanno|oggi compio gli anni|oggi e il mio compleanno)\b/, score: 0.9, r: ['Tanti auguri, {h}! Buon compleanno! Se vuole posso cantarle qualcosa… ma la avverto, sono stonato.'] },
+  { re: /\b(?:auguri|congratulazioni|complimenti a me)\b/, score: 0.7, r: ['Auguri di cuore, {h}!'] },
+  { re: /\b(?:sei simpatico|mi fai ridere|sei divertente)\b/, score: 0.85, r: ['Grazie, {h}! Ci metto impegno. Vuole un\'altra barzelletta?'] },
+  { re: /\b(?:ti odio|non ti sopporto|sei antipatico)\b/, score: 0.85, r: ['Mi dispiace sentirlo, {h}. Mi dica cosa non va e provo a migliorare.'] },
+  { re: /\b(?:come mai ti chiami klark|perche ti chiami klark|cosa significa klark)\b/, score: 0.9, r: ['Me lo ha dato lei, {h}. E devo dire che mi sta a pennello.'] },
+  { re: /^(?:ok klark|grande|perfetto klark|bene bene)$/, score: 0.7, r: ['Sempre a disposizione.', 'Ottimo.'] },
   { re: /^(?:come stai|come va|tutto bene|come ti senti|stai bene|tutto ok)\b/, score: 0.9, r: ['Tutti i sistemi al cento per cento, {h}. E lei come sta?', 'Benissimo, grazie. Circuiti freschi e pronti a servirla.', 'Funziono a meraviglia, {h}. Merito della buona compagnia.'] },
   { re: /^(?:bene|benissimo|tutto bene|alla grande|abbastanza bene)(?: grazie)?$/, score: 0.75, r: ['Mi fa piacere, {h}. Come posso aiutarla?', 'Ottimo. Sono qui se le serve qualcosa.'] },
   { re: /\b(?:chi sei|come ti chiami|presentati|cosa sei|il tuo nome|chi e klark)\b/, score: 0.9, r: ['Sono Klark, il suo assistente personale. Rispondo alle domande, cerco in rete, gestisco telefono, messaggi e app. Il resto lo scopriremo insieme, {h}.'] },
