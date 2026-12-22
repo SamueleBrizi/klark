@@ -340,7 +340,7 @@ class WakeWordService : Service(), RecognitionListener {
     private var lastLogged = ""
 
     /** Sicurezza con cui è stata sentita una delle parole nel risultato finale (0 se assente o troppo breve). */
-    private fun wordConfidence(hypothesis: String?, set: Set<String> = triggers): Double {
+    private fun wordConfidence(hypothesis: String?, set: Collection<String> = triggers): Double {
         return try {
             val arr = JSONObject(hypothesis ?: "{}").optJSONArray("result") ?: return 0.0
             var best = 0.0
