@@ -44,7 +44,11 @@ class WakeWordService : Service(), RecognitionListener {
         @Volatile var instance: WakeWordService? = null
 
         /** Sicurezza minima (0-1) con cui deve sentire "Klark" per attivarsi. */
-        private const val MIN_CONF = 0.86
+        private const val MIN_CONF = 0.92
+        /** Durante la risposta serve ancora più certezza: la voce di Klark e i rumori non devono fermarlo. */
+        private const val BARGE_CONF = 0.94
+        /** "Klark" detto per bene dura almeno un quarto di secondo: i suoni brevi e le sillabe vengono ignorati. */
+        private const val MIN_DUR = 0.25
 
         /**
          * Parole "civetta": quando qualcuno parla di altro, il riconoscitore sceglie queste
@@ -59,8 +63,11 @@ class WakeWordService : Service(), RecognitionListener {
             "metti", "apri", "chiama", "manda", "scrivi", "ehi", "eh", "ah", "oh", "beh", "mah", "lara", "laura", "luca", "paolo",
             "andrea", "giulia", "sara", "alex", "max", "black", "track", "park", "dark", "mark", "clarissa", "lacrima", "quasi",
             "qua", "là", "quello", "questo", "niente", "sempre", "mai", "vero", "cioè", "proprio", "comunque", "stasera",
+            "clan", "clacson", "quark", "clic", "click", "classico", "clarinetto", "carica", "calma", "cloro", "clima",
+            "claudio", "claudia", "clero", "crack", "clark kent", "larga", "largo", "parla", "barca", "marca", "sarda", "guardia",
+            "arca", "arco", "carico", "chiama", "clara mia", "ok", "okay", "google", "alexa", "siri",
             "basta", "stop", "zitto", "zitta", "silenzio", "fermati"
-        )
+        ).flatMap { it.split(" ") }.distinct()
 
         /** Mentre Klark parla, queste parole lo fermano anche senza dire "Klark". */
         private val STOP_WORDS = setOf("basta", "stop", "zitto", "zitta", "silenzio", "fermati")
@@ -332,14 +339,18 @@ class WakeWordService : Service(), RecognitionListener {
 
     private var lastLogged = ""
 
-    /** Sicurezza con cui è stata sentita una parola di attivazione nel risultato finale (0 se assente). */
-    private fun triggerConfidence(hypothesis: String?): Double {
+    /** Sicurezza con cui è stata sentita una delle parole nel risultato finale (0 se assente o troppo breve). */
+    private fun wordConfidence(hypothesis: String?, set: Set<String> = triggers): Double {
         return try {
             val arr = JSONObject(hypothesis ?: "{}").optJSONArray("result") ?: return 0.0
             var best = 0.0
             for (i in 0 until arr.length()) {
                 val w = arr.getJSONObject(i)
-                if (w.optString("word") in triggers) best = maxOf(best, w.optDouble("conf", 0.0))
+                if (w.optString("word") !in set) continue
+                if (mode == "barge" && w.optString("word") in ownWords) continue
+                val dur = w.optDouble("end", 1.0) - w.optDouble("start", 0.0)
+                if (dur < MIN_DUR && w.optString("word") in triggers) continue
+                best = maxOf(best, w.optDouble("conf", 0.0))
             }
             best
         } catch (e: Exception) {
@@ -361,27 +372,37 @@ class WakeWordService : Service(), RecognitionListener {
             val mine = real.filter { it in ownWords }
             if (mine.isNotEmpty() && real.all { it in ownWords || it == "[unk]" }) return
         }
-        if (mode == "barge" && real.size <= 3 && real.any { it in STOP_WORDS && it !in ownWords }) {
-            triggerWake("stop")
+        // Mentre parla: decide SOLO sul risultato finale, con sicurezza molto alta.
+        // (prima reagiva anche ai parziali e si interrompeva da solo per rumori o per la sua stessa voce)
+        if (mode == "barge") {
+            if (!final) return
+            if (real.size <= 2 && real.any { it in STOP_WORDS && it !in ownWords } && wordConfidence(hypothesis, STOP_WORDS) >= BARGE_CONF) {
+                KlarkLog.add("Sentito \"$text\" mentre parlavo → mi fermo")
+                triggerWake("stop")
+                return
+            }
+            if (real.size <= 3 && wordConfidence(hypothesis) >= BARGE_CONF) triggerWake()
+            else if (real.any { it in triggers }) KlarkLog.add("Sentito \"$text\" mentre parlavo → ignorato (non abbastanza sicuro)")
             return
         }
-        if (!real.any { it in triggers && !(mode == "barge" && it in ownWords) }) return
+        if (!real.any { it in triggers }) return
         if (final) {
-            val conf = triggerConfidence(hypothesis)
-            val ok = conf >= MIN_CONF
+            val conf = wordConfidence(hypothesis)
+            // "Klark" deve essere detto da solo o quasi (es. "ehi Klark"), non in mezzo a una frase
+            val ok = conf >= MIN_CONF && real.size <= 3
             if (text != lastLogged) {
                 lastLogged = text
                 KlarkLog.add("Sentito \"$text\" (sicurezza ${(conf * 100).toInt()}%)" + if (ok) "" else " → ignorato")
             }
             if (ok) triggerWake()
         } else {
-            // modalità reattiva: si attiva già sul parziale, solo se "Klark" è quasi l'unica parola
-            if (real.size <= 2) triggerWake()
+            // modalità reattiva (facoltativa): solo se "Klark" è l'unica parola sentita
+            if (real.size == 1) triggerWake()
         }
     }
 
     override fun onPartialResult(hypothesis: String?) {
-        if ((mode == "listening" && onPartial) || mode == "barge") check(parse(hypothesis, "partial"), false)
+        if (mode == "listening" && onPartial) check(parse(hypothesis, "partial"), false)
     }
 
     override fun onResult(hypothesis: String?) {
