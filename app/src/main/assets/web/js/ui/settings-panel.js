@@ -31,6 +31,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
 
   function aiSection() {
     const a = (P.ai && P.ai.status()) || {};
+    const speed = a.lastMs ? ` Ultima risposta in ${(a.lastMs / 1000).toFixed(1).replace('.', ',')} s.` : '';
     const gb = (n) => (n / 1e9).toFixed(1).replace('.', ',') + ' GB';
     const models = [
       { id: 'fast', name: 'Veloce · 0,5 GB', desc: 'Risponde in pochi secondi. Consigliato per questo telefono.' },
@@ -59,7 +60,6 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     const gpuRow = a.installed
       ? row('Usa la scheda grafica', a.gpuFailed ? 'Disattivata in automatico: su questo telefono la GPU dava problemi.' : 'Più veloce. Se dà problemi, Klark passa da solo al processore.', `<label class="switch"><input type="checkbox" id="ai-gpu" ${a.gpu && !a.gpuFailed ? 'checked' : ''}><span></span></label>`)
       : '';
-    const speed = a.lastMs ? ` Ultima risposta in ${(a.lastMs / 1000).toFixed(1).replace('.', ',')} s.` : '';
     return `<section class="sec"><h3>CERVELLO IA</h3>
       ${rows}
       ${gpuRow}
@@ -174,8 +174,11 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
         const out = body.querySelector(resId);
         out.textContent = 'Provo…';
         const t0 = Date.now();
+        // salvo subito quello che c'è scritto nei campi, anche se non è ancora stato confermato
+        body.querySelectorAll('[data-key="geminiKey"],[data-key="pcUrl"],[data-key="pcModel"]').forEach((el) => store.set(el.dataset.key, el.value.trim()));
         const r = await testBrain({ store, platform: P }, which);
-        out.textContent = r ? `Funziona (${((Date.now() - t0) / 1000).toFixed(1)} s): ${r.text.slice(0, 90)}` : which === 'pc' ? 'Non risponde: controlli che il PC sia acceso, Ollama aperto e l\'indirizzo giusto.' : 'Non funziona: controlli di aver incollato tutta la chiave e la connessione.';
+        if (r && r.text) out.textContent = `Funziona (${((Date.now() - t0) / 1000).toFixed(1)} s): ${r.text.slice(0, 90)}`;
+        else out.textContent = (which === 'pc' ? 'Non risponde: controlli che il PC sia acceso, Ollama aperto e l\'indirizzo giusto.' : 'Non funziona.') + (r && r.error ? ' Dettaglio: ' + r.error : '');
       });
     };
     test('gemini', '#brain-test-g', '#brain-g-res');

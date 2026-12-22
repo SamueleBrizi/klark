@@ -11,6 +11,7 @@ const GEMINI_URL = (model) => `https://generativelanguage.googleapis.com/v1beta/
 // Se un cervello fallisce lo salto per un po', così Klark non resta ad aspettare.
 const down = { pc: 0, gemini: 0, search: 0 };
 let lastUsed = '';
+let lastError = '';
 
 export function cloudConfigured(store) {
   const s = store.settings;
@@ -70,13 +71,16 @@ async function askGemini(api, { system, messages, maxTokens, search }) {
       delete body.generationConfig.thinkingConfig; // modello che non accetta l'opzione: riprovo senza
       r = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(body), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, 20000);
     }
-    if (r && (r.status === 404 || (r.status === 400 && /not found|not supported/i.test(r.body || '')))) continue; // modello non disponibile
+    if (r && (r.status === 404 || (r.status === 400 && /not found|not supported/i.test(r.body || '')))) { lastError = model + ': modello non disponibile'; continue; }
     if (r && r.status === 429 && useSearch) {
       // finite le ricerche Google gratuite: continuo senza ricerca
       down.search = Date.now() + 3600000;
       return askGemini(api, { system, messages, maxTokens, search: false });
     }
     if (!r || !r.ok) {
+      let msg = '';
+      try { msg = JSON.parse(r.body).error.message; } catch (e) { msg = (r && (r.error || r.body)) || ''; }
+      lastError = `${model}: ${r ? 'errore ' + r.status : 'nessuna risposta'}${msg ? ' – ' + String(msg).slice(0, 160) : ''}`;
       down.gemini = Date.now() + (r && r.status === 429 ? 60000 : r && (r.status === 400 || r.status === 403) ? 600000 : 30000);
       return null;
     }
@@ -127,5 +131,8 @@ export async function testBrain(api, which) {
     return askPC(api, { system: sys, messages: msg, maxTokens: 60 });
   }
   down.gemini = 0;
-  return askGemini(api, { system: sys, messages: msg, maxTokens: 60, search: false });
+  lastError = '';
+  if (!(api.store.settings.geminiKey || '').trim()) return { error: 'manca la chiave' };
+  const r = await askGemini(api, { system: sys, messages: msg, maxTokens: 60, search: false });
+  return r || { error: lastError || 'risposta vuota' };
 }

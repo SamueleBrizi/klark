@@ -29,7 +29,7 @@ window.KlarkNative = new Proxy({}, { get(_, name) {
     http: (url, id) => setTimeout(() => Klark.native.onHttp(id, J({ ok: false, status: 0, body: '' })), 10),
     battery: () => J({ ok: true, level: 80, charging: false }),
     alarmList: () => J({ ok: true, list: [] }),
-    aiStatus: () => J({ installed: false, free: 5e9, fast: {}, full: {} }),
+    aiStatus: () => J({ installed: true, active: 'fast', lastMs: 2400, backend: 'GPU', free: 5e9, fast: {}, full: {} }),
     diagnostics: () => J({ lines: ['test'], service: true, state: 'listening', words: ['klark'] }),
     autoSendEnabled: () => false,
   };
@@ -123,7 +123,7 @@ async def main():
             # 6) Pannello SISTEMA si apre senza errori
             async def settings_steps(pg):
                 await pg.click('#btn-settings'); await pg.wait_for_timeout(600)
-                return await pg.evaluate("document.getElementById('settings-body').innerText.length")
+                return await pg.evaluate("(document.getElementById('settings-body').innerText.includes('non disponibile') ? -1 : document.getElementById('settings-body').innerText.length)")
             errs, log, n = await run_page(p, 'index.html', settings_steps)
             ok = not errs and n > 500
             print(('✅' if ok else '❌'), 'Pannello SISTEMA (permessi, IA, diagnostica)', '| errori:', errs[:3]); fails += not ok
