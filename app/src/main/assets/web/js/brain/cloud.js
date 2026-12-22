@@ -4,7 +4,8 @@
 // Se nessuno dei due risponde, ai.js usa il cervello sul telefono.
 // Qui arrivano solo la domanda e il contesto della conversazione: contatti e messaggi restano sul telefono.
 
-const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'];
+// Se uno è sovraccarico passo al successivo
+const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemma-3-27b-it'];
 // la chiave va nell'intestazione: funziona sia con le chiavi vecchie (AIza...) sia con le nuove (AQ....)
 const GEMINI_URL = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
@@ -77,7 +78,19 @@ async function askGemini(api, { system, messages, maxTokens, search }) {
       down.search = Date.now() + 3600000;
       return askGemini(api, { system, messages, maxTokens, search: false });
     }
-    if (r && r.status === 0 && model !== models[models.length - 1]) { lastError = model + ': nessuna risposta in tempo'; continue; } // provo il modello più leggero
+    if (r && (r.status === 0 || r.status === 500 || r.status === 503 || (r.status === 429 && !useSearch)) && model !== models[models.length - 1]) {
+      lastError = model + ': ' + (r.status === 0 ? 'nessuna risposta in tempo' : 'sovraccarico');
+      continue; // modello occupato: provo il prossimo
+    }
+    if (r && r.status === 400 && /system|instruction|developer/i.test(r.body || '') && body.systemInstruction) {
+      // alcuni modelli (Gemma) non accettano le istruzioni di sistema: le metto nel primo messaggio
+      const sys2 = body.systemInstruction.parts[0].text;
+      delete body.systemInstruction;
+      body.contents[0].parts[0].text = sys2 + '\n\n' + body.contents[0].parts[0].text;
+      delete body.generationConfig.thinkingConfig;
+      const r2 = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(body), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, 30000);
+      if (r2 && r2.ok) r = r2;
+    }
     if (!r || !r.ok) {
       let msg = '';
       try { msg = JSON.parse(r.body).error.message; } catch (e) { msg = (r && (r.error || r.body)) || ''; }
