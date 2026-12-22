@@ -5,7 +5,8 @@
 // Qui arrivano solo la domanda e il contesto della conversazione: contatti e messaggi restano sul telefono.
 
 const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'];
-const GEMINI_URL = (model, key) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+// la chiave va nell'intestazione: funziona sia con le chiavi vecchie (AIza...) sia con le nuove (AQ....)
+const GEMINI_URL = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
 // Se un cervello fallisce lo salto per un po', così Klark non resta ad aspettare.
 const down = { pc: 0, gemini: 0, search: 0 };
@@ -53,7 +54,7 @@ async function askPC(api, { system, messages, maxTokens }) {
 
 async function askGemini(api, { system, messages, maxTokens, search }) {
   const s = api.store.settings;
-  const key = (s.geminiKey || '').trim();
+  const key = (s.geminiKey || '').replace(/\s+/g, '');
   if (!key || Date.now() < down.gemini) return null;
   const useSearch = search && Date.now() >= down.search;
   const body = {
@@ -64,10 +65,10 @@ async function askGemini(api, { system, messages, maxTokens, search }) {
   if (useSearch) body.tools = [{ google_search: {} }];
   const models = s.geminiModel ? [s.geminiModel, ...GEMINI_MODELS.filter((m) => m !== s.geminiModel)] : GEMINI_MODELS;
   for (const model of models) {
-    let r = await api.platform.httpPost(GEMINI_URL(model, key), JSON.stringify(body), { 'Content-Type': 'application/json' }, 20000);
+    let r = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(body), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, 20000);
     if (r && r.status === 400 && /thinking/i.test(r.body || '')) {
       delete body.generationConfig.thinkingConfig; // modello che non accetta l'opzione: riprovo senza
-      r = await api.platform.httpPost(GEMINI_URL(model, key), JSON.stringify(body), { 'Content-Type': 'application/json' }, 20000);
+      r = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(body), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, 20000);
     }
     if (r && (r.status === 404 || (r.status === 400 && /not found|not supported/i.test(r.body || '')))) continue; // modello non disponibile
     if (r && r.status === 429 && useSearch) {

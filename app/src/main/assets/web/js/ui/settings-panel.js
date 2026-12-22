@@ -74,7 +74,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     return `<section class="sec"><h3>CERVELLO POTENTE</h3>
       <div class="note-box">Con un cervello potente Klark ragiona e chiacchiera come Gemini o Alexa: capisce l'ironia, segue il discorso e cerca su Google. Klark usa prima il PC di casa (se acceso), poi Gemini, e senza internet il cervello del telefono. Contatti e messaggi restano sul telefono.</div>
       ${row('Google Gemini (gratis)', g ? 'Chiave inserita' + (s.geminiModel ? ' · ' + escA(s.geminiModel) : '') : 'Crea una chiave gratuita e incollala qui', `<button class="btn" id="brain-key">CREA CHIAVE</button>`)}
-      ${row('Chiave Gemini', '', `<input type="password" autocomplete="off" data-key="geminiKey" value="${escA(g)}" placeholder="AIza...">`)}
+      ${row('Chiave Gemini', '', `<input type="password" autocomplete="off" data-key="geminiKey" value="${escA(g)}" placeholder="AQ... oppure AIza...">`)}
       ${row('Prova Gemini', '<span id="brain-g-res"></span>', `<button class="btn" id="brain-test-g">PROVA</button>`)}
       ${row('PC di casa (Ollama)', 'Indirizzo del PC, es. 192.168.1.20', `<input type="text" data-key="pcUrl" value="${escA(s.pcUrl || '')}" placeholder="192.168.1.20">`)}
       ${row('Modello sul PC', 'Es. qwen2.5:7b', `<input type="text" data-key="pcModel" value="${escA(s.pcModel || 'qwen2.5:7b')}">`)}
@@ -175,7 +175,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
         out.textContent = 'Provo…';
         const t0 = Date.now();
         const r = await testBrain({ store, platform: P }, which);
-        out.textContent = r ? `Funziona (${((Date.now() - t0) / 1000).toFixed(1)} s): ${r.text.slice(0, 90)}` : which === 'pc' ? 'Non risponde: controlli che il PC sia acceso, Ollama aperto e l\'indirizzo giusto.' : 'Non funziona: controlli la chiave (deve iniziare con AIza) e la connessione.';
+        out.textContent = r ? `Funziona (${((Date.now() - t0) / 1000).toFixed(1)} s): ${r.text.slice(0, 90)}` : which === 'pc' ? 'Non risponde: controlli che il PC sia acceso, Ollama aperto e l\'indirizzo giusto.' : 'Non funziona: controlli di aver incollato tutta la chiave e la connessione.';
       });
     };
     test('gemini', '#brain-test-g', '#brain-g-res');
