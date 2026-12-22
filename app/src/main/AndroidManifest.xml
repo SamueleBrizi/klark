@@ -60,7 +60,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="Klark"
         android:theme="@style/KlarkTheme"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"

@@ -1,6 +1,7 @@
 // Pannello SISTEMA: permessi, parola di attivazione (con calibrazione), voce, messaggi, memoria.
 
 import { on } from '../core/platform.js';
+import { testBrain } from '../brain/cloud.js';
 
 const COMMON = new Set('e il la lo i gli le un una uno di a da in con su per che non si no ma o ho ha sono chi cosa ci mi ti clara chiara carla carlo marco'.split(' '));
 
@@ -66,6 +67,21 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     </section>`;
   }
 
+  const escA = (x) => String(x || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function brainSection() {
+    const g = (s.geminiKey || '').trim();
+    return `<section class="sec"><h3>CERVELLO POTENTE</h3>
+      <div class="note-box">Con un cervello potente Klark ragiona e chiacchiera come Gemini o Alexa: capisce l'ironia, segue il discorso e cerca su Google. Klark usa prima il PC di casa (se acceso), poi Gemini, e senza internet il cervello del telefono. Contatti e messaggi restano sul telefono.</div>
+      ${row('Google Gemini (gratis)', g ? 'Chiave inserita' + (s.geminiModel ? ' · ' + escA(s.geminiModel) : '') : 'Crea una chiave gratuita e incollala qui', `<button class="btn" id="brain-key">CREA CHIAVE</button>`)}
+      ${row('Chiave Gemini', '', `<input type="password" autocomplete="off" data-key="geminiKey" value="${escA(g)}" placeholder="AIza...">`)}
+      ${row('Prova Gemini', '<span id="brain-g-res"></span>', `<button class="btn" id="brain-test-g">PROVA</button>`)}
+      ${row('PC di casa (Ollama)', 'Indirizzo del PC, es. 192.168.1.20', `<input type="text" data-key="pcUrl" value="${escA(s.pcUrl || '')}" placeholder="192.168.1.20">`)}
+      ${row('Modello sul PC', 'Es. qwen2.5:7b', `<input type="text" data-key="pcModel" value="${escA(s.pcModel || 'qwen2.5:7b')}">`)}
+      ${row('Prova PC', '<span id="brain-p-res"></span>', `<button class="btn" id="brain-test-p">PROVA</button>`)}
+    </section>`;
+  }
+
   function diagSection() {
     const d = P.diagnostics() || {};
     const esc = (x) => String(x || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -104,6 +120,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
         </div>
       </section>
 
+      ${brainSection()}
       ${P.isNative ? aiSection() : ''}
 
       <section class="sec"><h3>IDENTITÀ</h3>
@@ -141,7 +158,26 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     bind();
   }
 
+  function bindBrain() {
+    const k = body.querySelector('#brain-key');
+    if (k) k.addEventListener('click', () => P.device && P.device.openUri ? P.device.openUri('https://aistudio.google.com/apikey') : window.open('https://aistudio.google.com/apikey'));
+    const test = (which, btnId, resId) => {
+      const b = body.querySelector(btnId);
+      if (!b) return;
+      b.addEventListener('click', async () => {
+        const out = body.querySelector(resId);
+        out.textContent = 'Provo…';
+        const t0 = Date.now();
+        const r = await testBrain({ store, platform: P }, which);
+        out.textContent = r ? `Funziona (${((Date.now() - t0) / 1000).toFixed(1)} s): ${r.text.slice(0, 90)}` : which === 'pc' ? 'Non risponde: controlli che il PC sia acceso, Ollama aperto e l\'indirizzo giusto.' : 'Non funziona: controlli la chiave (deve iniziare con AIza) e la connessione.';
+      });
+    };
+    test('gemini', '#brain-test-g', '#brain-g-res');
+    test('pc', '#brain-test-p', '#brain-p-res');
+  }
+
   function bind() {
+    bindBrain();
     body.querySelectorAll('[data-key]').forEach((el) => {
       const key = el.dataset.key;
       const evt = el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : el.type === 'range' ? 'change' : 'change';

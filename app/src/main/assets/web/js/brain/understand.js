@@ -3,6 +3,7 @@
 // Se è solo conversazione risponde CHAT e se ne occupa la conversazione libera.
 
 import { aiReady } from './ai.js';
+import { cloudAsk, cloudConfigured } from './cloud.js';
 
 export const COMMANDS = [
   'che ore sono', 'che giorno è', 'meteo a CITTÀ oggi', 'meteo a CITTÀ domani',
@@ -43,10 +44,27 @@ export async function understand(api, text) {
   if (!aiReady(api)) return null;
   if (String(text).split(/\s+/).length > 14) return null; // frasi lunghe = conversazione, non comandi
   const log = api.store.data.log.slice(-3, -1).map((e) => (e.role === 'user' ? 'Utente: ' : 'Klark: ') + e.text.slice(0, 80)).join(' | ');
-  const r = await api.platform.ai.ask(buildPrompt(text, log), null, 12000);
-  if (r && r.error === 'timeout' && api.platform.ai.cancel) api.platform.ai.cancel();
-  if (!r || !r.ok) return null;
-  const line = String(r.text || '').split(/<\|im_end\|>|\n/)[0].replace(/^["'«\s-]+|["'»\s.]+$/g, '').trim();
+  let raw = null;
+  if (cloudConfigured(api.store)) {
+    // cervello potente: stessa richiesta, in formato chat
+    const p = buildPrompt(text, log);
+    const system = p.split('<|im_start|>system\n')[1].split('<|im_end|>')[0];
+    const messages = [];
+    for (const [a, b] of EXAMPLES) messages.push({ role: 'user', text: a }, { role: 'assistant', text: b });
+    messages.push({ role: 'user', text: (log ? `(Conversazione precedente: ${log})\n` : '') + text });
+    const c = await cloudAsk(api, { system, messages, maxTokens: 40 });
+    if (c) raw = c.text;
+  }
+  if (raw === null) {
+    let st = null;
+    try { st = api.platform.ai.status(); } catch (e) { /* niente */ }
+    if (!st || !st.installed) return null;
+    const r = await api.platform.ai.ask(buildPrompt(text, log), null, 12000);
+    if (r && r.error === 'timeout' && api.platform.ai.cancel) api.platform.ai.cancel();
+    if (!r || !r.ok) return null;
+    raw = r.text;
+  }
+  const line = String(raw || '').split(/<\|im_end\|>|\n/)[0].replace(/^["'«\s-]+|["'»\s.]+$/g, '').trim();
   if (!line) return null;
   if (/^chat\b/i.test(line)) return { chat: true };
   return { command: line };

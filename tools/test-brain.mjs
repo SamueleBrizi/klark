@@ -71,6 +71,8 @@ function http(url) {
 }
 
 const rec = (name) => async (...a) => { calls.push([name, ...a]); return { ok: true, msg: name === 'sms' ? 'sent' : '', percent: 60, level: 76, charging: false }; };
+const posts = [];
+let geminiMode = 'ok';
 const platform = {
   isNative: true,
   online: () => online,
@@ -83,6 +85,19 @@ const platform = {
     return { ok: true, text: aiReply + '<|im_end|> spazzatura' }; } },
   speak: async () => true,
   http,
+  httpPost: async (url, body) => {
+    posts.push({ url, body: JSON.parse(body) });
+    if (geminiMode === 'down') return { ok: false, status: 500, body: '' };
+    if (/:11434\/api\/chat/.test(url)) return { ok: false, status: 0, body: '' };
+    const b = JSON.parse(body);
+    const last = b.contents[b.contents.length - 1].parts[0].text;
+    let text = 'Ah, ironia finissima. Mi ha quasi fregato, signore.';
+    if (/COMANDI|Comandi:/.test(b.systemInstruction.parts[0].text)) text = /abbassa/.test(last) ? 'abbassa il volume' : 'CHAT';
+    else if (/nobel/.test(last)) text = 'Il Nobel per la letteratura è andato a una scrittrice coreana. La giuria ha premiato la sua prosa poetica. È la prima volta per il suo paese.';
+    const cand = { content: { parts: [{ text }] } };
+    if (b.tools) cand.groundingMetadata = { groundingChunks: [{ web: { title: 'gazzetta.it', uri: 'https://www.gazzetta.it/x' } }] };
+    return { ok: true, status: 200, body: JSON.stringify({ candidates: [cand] }) };
+  },
   perms: { request: () => calls.push(['perms']) },
   device: {
     findContacts: async (n) => {
@@ -358,6 +373,30 @@ understandReply = 'CHAT';
   if (!ok) fails++;
 }
 aiOn = false;
+
+// ---------- Cervello potente (Gemini / PC) ----------
+store.set('geminiKey', 'AIzaTEST');
+store.set('pcUrl', '192.168.1.20');
+await t('sei proprio un genio eh', 'ironia finissima', 'Gemini: coglie l\'ironia nella chiacchiera libera');
+{
+  const g = posts.filter((p) => /generativelanguage/.test(p.url)).pop();
+  const pc = posts.find((p) => /192\.168\.1\.20:11434/.test(p.url));
+  const ok = !!pc && !!g && /Klark/.test(g.body.systemInstruction.parts[0].text) && g.body.contents[0].role === 'user';
+  console.log(`${ok ? '✅' : '❌'} prova prima il PC, poi Gemini, con la conversazione in ordine`);
+  if (!ok) fails++;
+}
+{
+  const r = await brain.handle('chi ha vinto il premio nobel per la letteratura quest\'anno');
+  const more = r.more ? await r.more : null;
+  const g = posts.filter((p) => /generativelanguage/.test(p.url)).pop();
+  const ok = /Nobel per la letteratura/.test(r.say) && /prima volta/.test(more || '') && g.body.tools && /gazzetta/.test(JSON.stringify(r));
+  console.log(`${ok ? '✅' : '❌'} domande di attualità: Gemini cerca su Google e mostra la fonte\n     → ${r.say} | poi: ${more}`);
+  if (!ok) fails++;
+}
+geminiMode = 'down';
+await t('raccontami una barzelletta', '.+', 'Gemini giù: Klark risponde lo stesso con le sue regole');
+store.set('geminiKey', '');
+store.set('pcUrl', '');
 await t('buonanotte', (r) => r.end === true && /sveglia|Buonanotte|Sogni|Riposi/.test(r.say));
 
 console.log(fails ? `\n${fails} test falliti` : '\nTutti i test superati');

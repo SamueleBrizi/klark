@@ -3,6 +3,7 @@
 
 import { extractText, summarize, sourceName } from '../brain/summarize.js';
 import { askAIStream, aiReady } from '../brain/ai.js';
+import { cloudConfigured } from '../brain/cloud.js';
 import { firstSentences, stripHtml, decodeEntities, stripMarker, FOLLOW_MARKER, isYes, isNo } from '../brain/text.js';
 
 const Q_RE =
@@ -71,6 +72,14 @@ const SKIP_PAGE = /youtube\.com|youtu\.be|facebook\.com|instagram\.com|tiktok\.c
  * Se le pagine non si possono leggere, usa gli estratti dei risultati di ricerca.
  */
 async function webAnswer(q, api) {
+  // Cervello potente collegato: risponde lui cercando su Google, molto più veloce e preciso
+  if (cloudConfigured(api.store)) {
+    const ans = await askAIStream(api, q, '', { search: true });
+    if (ans) {
+      const src = ans.source;
+      return { text: ans.first, more: ans.more, source: src ? src.title : 'Klark', url: src ? src.url : '' };
+    }
+  }
   let results = [];
   try {
     results = parseDuck(await api.text(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}&kl=it-it`));
@@ -143,7 +152,7 @@ export default {
     const subject = (m.slots && m.slots.subject) || subjectOf(q);
     const isDef = DEF_RE.test(q) && !(m.slots && m.slots.forceWeb);
     let ans = null;
-    if (isDef) ans = (await wiki(subject, api)) || (await webAnswer(q, api));
+    if (isDef && !cloudConfigured(api.store)) ans = (await wiki(subject, api)) || (await webAnswer(q, api));
     else ans = (await webAnswer(q, api)) || (await wiki(subject, api));
 
     if (!ans) {

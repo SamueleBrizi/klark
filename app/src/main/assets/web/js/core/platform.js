@@ -114,6 +114,11 @@ function nativePlatform(N) {
       N.http(url, id);
       return withTimeout(p, 15000, { ok: false, status: 0, body: '' });
     },
+    httpPost(url, body, headers, timeout = 20000) {
+      const { id, p } = waiter('h');
+      N.httpPost(url, body || '', JSON.stringify(headers || {}), timeout | 0, id);
+      return withTimeout(p, timeout + 3000, { ok: false, status: 0, body: '' });
+    },
     online: () => N.isOnline(),
     keepScreenOn: (b) => N.keepScreenOn(!!b),
     wokeFromBackground: () => N.wokeFromBackground(),
@@ -298,6 +303,14 @@ function browserPlatform() {
     async http(url) {
       try {
         const r = await fetch(url);
+        return { ok: r.ok, status: r.status, body: await r.text() };
+      } catch (e) {
+        return { ok: false, status: 0, body: '', error: 'cors' };
+      }
+    },
+    async httpPost(url, body, headers) {
+      try {
+        const r = await fetch(url, { method: 'POST', body, headers: headers || {} });
         return { ok: r.ok, status: r.status, body: await r.text() };
       } catch (e) {
         return { ok: false, status: 0, body: '', error: 'cors' };

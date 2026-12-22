@@ -2,15 +2,65 @@
 // Costruisce il "promemoria" per il modello: chi è Klark, cosa si è detto finora, i dati utili
 // raccolti dalle abilità (partite, classifica, pagine web...) e la domanda dell'utente.
 
+import { cloudAsk, cloudConfigured } from './cloud.js';
+
 const MAX_CONTEXT_CHARS = 900; // prompt corti = risposte molto più veloci sul telefono
 
-export function aiReady(api) {
+function localReady(api) {
   try {
     const s = api.platform.ai && api.platform.ai.status();
     return !!(s && s.installed);
   } catch (e) {
     return false;
   }
+}
+
+/** C'è almeno un cervello IA: PC, Gemini o quello sul telefono. */
+export function aiReady(api) {
+  return cloudConfigured(api.store) || localReady(api);
+}
+
+/** Istruzioni per i cervelli potenti (PC / Gemini): qui possiamo chiedere molto di più che al modello piccolo. */
+function richSystem({ persona, store, context }) {
+  const now = new Date();
+  const h = persona.H();
+  const s = store.settings;
+  return [
+    `Sei Klark, l'assistente vocale personale dell'utente, in stile J.A.R.V.I.S. di Iron Man: brillante, sicuro di sé, cortese, con un'ironia elegante e un pizzico di sarcasmo affettuoso.`,
+    `Dai del lei e chiami l'utente "${h}"${s.userName ? ` (si chiama ${s.userName})` : ''}.`,
+    `Parli: le tue risposte vengono lette ad alta voce. Quindi italiano naturale e scorrevole, niente elenchi, simboli, emoji, markdown o link.`,
+    `Di solito una o due frasi; fino a cinque solo se ti chiedono di spiegare, raccontare o ragionare. Vai dritto al punto.`,
+    `Sei arguto: cogli l'ironia, le battute, i doppi sensi e i giochi di parole e rispondi a tono. Con gli indovinelli ragiona e scherza.`,
+    `Segui il filo della conversazione: frasi brevi come "e domani?" o "perché?" si riferiscono a quello di cui si stava parlando.`,
+    `Se ti chiedono un parere, dallo con convinzione e una motivazione. Se non sai una cosa, dillo con onestà invece di inventare.`,
+    `Non dire mai di essere un modello di Google o di altre aziende: sei Klark. Non puoi aprire app o mandare messaggi da qui: se te lo chiedono, invita a dirlo come comando.`,
+    `Oggi è ${now.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ore ${now.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}.`,
+    s.city ? `L'utente vive a ${s.city}.` : '',
+    store.data.notes && store.data.notes.length ? `Cose che sai di lui: ${store.data.notes.slice(-15).map((n) => n.text).join('; ').slice(0, 900)}.` : '',
+    context ? `Dati utili per rispondere:\n${String(context).slice(0, 4000)}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+function richMessages(store, question) {
+  const log = store.data.log.slice(-13, -1).map((e) => ({ role: e.role === 'user' ? 'user' : 'assistant', text: String(e.text).slice(0, 600) }));
+  while (log.length && log[0].role !== 'user') log.shift(); // Gemini vuole che si parta dall'utente
+  const msgs = [];
+  for (const m of log) {
+    if (msgs.length && msgs[msgs.length - 1].role === m.role) msgs[msgs.length - 1].text += ' ' + m.text;
+    else msgs.push({ ...m });
+  }
+  if (msgs.length && msgs[msgs.length - 1].role === 'user') msgs.pop();
+  msgs.push({ role: 'user', text: question });
+  return msgs;
+}
+
+/** Prova i cervelli potenti. Restituisce { text, source? } già ripulito, oppure null. */
+async function askCloud(api, question, context, { search = false, sentences = 5 } = {}) {
+  if (!cloudConfigured(api.store)) return null;
+  const r = await cloudAsk(api, { system: richSystem({ persona: api.persona, store: api.store, context }), messages: richMessages(api.store, question), search });
+  if (!r) return null;
+  const text = cleanAnswer(r.text, { sentences, chars: 900 });
+  return text ? { text, source: r.source } : null;
 }
 
 function history(store, n = 4) {
@@ -40,7 +90,7 @@ export function buildPrompt({ persona, store, question, context }) {
 }
 
 /** Ripulisce la risposta del modello per la voce. */
-export function cleanAnswer(text) {
+export function cleanAnswer(text, { sentences = 4, chars = 480 } = {}) {
   let t = String(text || '')
     .split(/<\|im_end\|>|<\|im_start\|>|<\|endoftext\|>/)[0]
     .replace(/[*#_`>]+/g, '')
@@ -48,8 +98,8 @@ export function cleanAnswer(text) {
     .replace(/\s+/g, ' ')
     .trim();
   const parts = t.match(/[^.!?]+[.!?]+(\s|$)/g) || [t];
-  t = parts.slice(0, 4).join('').trim();
-  if (t.length > 480) t = t.slice(0, 480).replace(/\s+\S*$/, '') + '…';
+  t = parts.slice(0, sentences).join('').trim();
+  if (t.length > chars) t = t.slice(0, chars).replace(/\s+\S*$/, '') + '…';
   return t;
 }
 
@@ -60,8 +110,10 @@ const SENT = /[^.!?]+[.!?]+(?=\s|$)/g;
  * così Klark inizia a parlare dopo pochi secondi invece di aspettare tutta la generazione.
  * Restituisce il testo, oppure null (IA assente, occupata o troppo lenta).
  */
-export async function askAI(api, question, context, { timeoutMs = 20000, sentences = 2 } = {}) {
-  if (!aiReady(api)) return null;
+export async function askAI(api, question, context, { timeoutMs = 20000, sentences = 2, search = false } = {}) {
+  const c = await askCloud(api, question, context, { search, sentences: Math.max(sentences, 3) });
+  if (c) return c.text;
+  if (!localReady(api)) return null;
   const prompt = buildPrompt({ persona: api.persona, store: api.store, question, context });
   let early = null;
   let earlyResolve;
@@ -90,8 +142,16 @@ export async function askAI(api, question, context, { timeoutMs = 20000, sentenc
  * `more` è una promessa con il resto della risposta (o null), che Klark dice subito dopo.
  * Così anche i ragionamenti lunghi iniziano a essere detti dopo pochi secondi.
  */
-export async function askAIStream(api, question, context, { firstTimeoutMs = 15000, totalTimeoutMs = 45000, maxSentences = 4 } = {}) {
-  if (!aiReady(api)) return null;
+export async function askAIStream(api, question, context, { firstTimeoutMs = 15000, totalTimeoutMs = 45000, maxSentences = 4, search = false } = {}) {
+  const c = await askCloud(api, question, context, { search });
+  if (c) {
+    // il cervello potente risponde tutto in una volta: dico subito la prima frase e poi il resto
+    const parts = (c.text.match(SENT) || [c.text]).map((x) => x.trim());
+    const first = parts.length > 2 ? parts.slice(0, 2).join(' ') : c.text;
+    const rest = parts.length > 2 ? parts.slice(2).join(' ') : null;
+    return { first, more: Promise.resolve(rest), source: c.source };
+  }
+  if (!localReady(api)) return null;
   const prompt = buildPrompt({ persona: api.persona, store: api.store, question, context }).replace('MASSIMO due frasi brevi', 'massimo quattro frasi brevi');
   let firstResolve;
   const firstP = new Promise((r) => (firstResolve = r));

@@ -97,6 +97,29 @@ class KlarkBridge(private val h: BridgeHost) {
         }
     }
 
+    @JavascriptInterface fun httpPost(url: String, body: String, headers: String, timeout: Int, id: String) {
+        thread {
+            val res = try {
+                val c = URL(url).openConnection() as HttpURLConnection
+                c.connectTimeout = 8000
+                c.readTimeout = if (timeout > 0) timeout else 20000
+                c.requestMethod = "POST"
+                c.doOutput = true
+                val hs = JSONObject(if (headers.isBlank()) "{}" else headers)
+                hs.keys().forEach { k -> c.setRequestProperty(k, hs.getString(k)) }
+                c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val code = c.responseCode
+                val stream = if (code in 200..399) c.inputStream else c.errorStream
+                val text = stream?.bufferedReader()?.use { it.readText() }?.take(800_000) ?: ""
+                c.disconnect()
+                JSONObject().put("ok", code in 200..299).put("status", code).put("body", text).toString()
+            } catch (e: Exception) {
+                JSONObject().put("ok", false).put("status", 0).put("body", "").put("error", e.message ?: "").toString()
+            }
+            h.js("Klark.native.onHttp(" + JSONObject.quote(id) + "," + JSONObject.quote(res) + ")")
+        }
+    }
+
     private fun fetch(url: String): String = try {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 8000
