@@ -42,7 +42,10 @@ on('visibility', (v) => { if (v) refreshStatus(); });
 document.getElementById('btn-mic').addEventListener('click', () => session.start());
 document.getElementById('orb-frame').addEventListener('click', () => session.start());
 document.getElementById('btn-log').addEventListener('click', () => { hud.renderLog(); hud.openPanel('panel-log'); });
-document.getElementById('btn-settings').addEventListener('click', () => { settingsPanel.render(); hud.openPanel('panel-settings'); });
+document.getElementById('btn-settings').addEventListener('click', () => {
+  try { settingsPanel.render(); } catch (e) { const b = document.getElementById('settings-body'); if (b) b.innerHTML = '<div class="note-box">Errore: ' + String(e && e.message || e).replace(/</g, '&lt;') + '</div>'; }
+  hud.openPanel('panel-settings');
+});
 document.getElementById('typebar').addEventListener('submit', (e) => {
   e.preventDefault();
   const input = document.getElementById('type-input');

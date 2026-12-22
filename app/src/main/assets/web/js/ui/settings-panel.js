@@ -103,14 +103,20 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
       .join('');
   }
 
+  // Una sezione che va in errore non deve impedire l'apertura di tutto il pannello
+  const safe = (fn, title) => {
+    try { return fn(); } catch (e) { return `<section class="sec"><h3>${title}</h3><div class="note-box">Sezione non disponibile: ${String(e && e.message || e).replace(/</g, '&lt;')}</div></section>`; }
+  };
+
   function render() {
-    const words = P.wake.getWords().join(', ');
+    let words = '';
+    try { words = P.wake.getWords().join(', '); } catch (e) { words = 'klark'; }
     body.innerHTML = `
-      <section class="sec"><h3>STATO SISTEMI</h3>${permRows()}</section>
+      <section class="sec"><h3>STATO SISTEMI</h3>${safe(permRows, 'PERMESSI')}</section>
 
       <section class="sec"><h3>ATTIVAZIONE VOCALE</h3>
         ${row('Ascolto sempre attivo', P.isNative ? 'Risponde a «Klark» anche a schermo spento e senza internet' : 'Ascolta «Klark» finché la pagina è aperta', sw('wakeEnabled', s.wakeEnabled))}
-        ${P.isNative ? row('Reattività alta', 'Si attiva un attimo prima, ma rischia di sentirsi chiamare per sbaglio. Consigliato: spento', `<label class="switch"><input type="checkbox" id="wake-high" ${P.wake.getHigh() ? 'checked' : ''}><span></span></label>`) : ''}
+        ${P.isNative ? row('Reattività alta', 'Si attiva un attimo prima, ma rischia di sentirsi chiamare per sbaglio. Consigliato: spento', `<label class="switch"><input type="checkbox" id="wake-high" ${(() => { try { return P.wake.getHigh(); } catch (e) { return false; } })() ? 'checked' : ''}><span></span></label>`) : ''}
         ${P.isNative ? row('Parole che mi attivano', 'Separate da virgola', `<input type="text" id="wake-words" value="${words}">`) : ''}
         ${P.isNative ? row('Calibra la parola «Klark»', 'Consigliato al primo avvio: impara come pronuncia il mio nome', `<button class="btn solid" id="calib-start">CALIBRA</button>`) : ''}
         <div class="calib" id="calib">
@@ -120,8 +126,8 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
         </div>
       </section>
 
-      ${brainSection()}
-      ${P.isNative ? aiSection() : ''}
+      ${safe(brainSection, 'CERVELLO POTENTE')}
+      ${P.isNative ? safe(aiSection, 'CERVELLO IA') : ''}
 
       <section class="sec"><h3>IDENTITÀ</h3>
         ${row('Come la chiamo', 'Es. signore, oppure il suo nome', `<input type="text" data-key="honorific" value="${s.honorific || ''}">`)}
@@ -150,12 +156,12 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
         ${row('Cancella note', 'Tutto ciò che ha chiesto di ricordare', `<button class="btn danger" id="notes-clear">CANCELLA</button>`)}
       </section>
 
-      ${P.isNative ? diagSection() : ''}
+      ${P.isNative ? safe(diagSection, 'DIAGNOSTICA') : ''}
 
       <section class="sec"><h3>INFO</h3>
         <div class="note-box">Klark funziona senza costi e senza IA a pagamento: capisce i comandi con regole locali e cerca le risposte su Wikipedia, motori di ricerca e servizi meteo gratuiti. La parola «Klark» viene riconosciuta offline sul telefono.</div>
       </section>`;
-    bind();
+    try { bind(); } catch (e) { console.warn('bind', e); }
   }
 
   function bindBrain() {
