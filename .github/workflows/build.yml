@@ -59,8 +59,14 @@ jobs:
       - name: Compila l'APK
         run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Prepara il file
-        run: cp app/build/outputs/apk/release/app-release.apk Klark.apk
+      - name: Prepara i file
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Klark.apk
+          # aggiornamento automatico: file web (cervello, comandi, interfaccia) + versione
+          (cd app/src/main/assets && zip -qr ../../../../klark-web.zip web)
+          NATIVE=$(grep -oP 'const val NATIVE_API = \K[0-9]+' app/src/main/java/it/klark/app/KlarkUpdate.kt)
+          echo "{\"version\": ${{ github.run_number }}, \"native\": $NATIVE}" > update.json
+          cat update.json; ls -la klark-web.zip
 
       - uses: actions/upload-artifact@v4
         with:
@@ -73,4 +79,7 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: Klark 1.0.${{ github.run_number }}
           body: Scarica Klark.apk qui sotto e installalo sul telefono.
-          files: Klark.apk
+          files: |
+            Klark.apk
+            klark-web.zip
+            update.json

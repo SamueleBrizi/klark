@@ -42,6 +42,16 @@ on('visibility', (v) => { if (v) refreshStatus(); });
 document.getElementById('btn-mic').addEventListener('click', () => session.start());
 document.getElementById('orb-frame').addEventListener('click', () => session.start());
 document.getElementById('btn-log').addEventListener('click', () => { hud.renderLog(); hud.openPanel('panel-log'); });
+// Nuova versione dell'app disponibile: avviso discreto, si apre il pannello SISTEMA
+on('update', (r) => {
+  if (r !== 'apk_needed' || document.getElementById('upd-banner')) return;
+  const b = document.createElement('button');
+  b.id = 'upd-banner';
+  b.textContent = 'NUOVA VERSIONE DI KLARK · TOCCHI PER AGGIORNARE';
+  b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:14px;z-index:50;padding:12px;border:1px solid #2de2ff;background:#02121a;color:#2de2ff;font:600 12px/1.2 monospace;letter-spacing:2px';
+  b.onclick = () => { b.remove(); document.getElementById('btn-settings').click(); };
+  document.body.appendChild(b);
+});
 document.getElementById('btn-settings').addEventListener('click', () => {
   try { settingsPanel.render(); } catch (e) { const b = document.getElementById('settings-body'); if (b) b.innerHTML = '<div class="note-box">Errore: ' + String(e && e.message || e).replace(/</g, '&lt;') + '</div>'; }
   hud.openPanel('panel-settings');

@@ -315,6 +315,7 @@ class WakeWordService : Service(), RecognitionListener {
             KlarkBus.state("listening")
             updateNotification()
             if (brain == null) main.postDelayed({ ensureBrain() }, 1500)
+            main.postDelayed({ KlarkUpdate.check(this, false) }, 20000) // aggiornamenti anche ad app chiusa
         }
     }
 

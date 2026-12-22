@@ -45,7 +45,7 @@ class MainActivity : Activity(), BridgeHost {
 
         // Serve i file locali da un indirizzo https "finto": così funzionano i moduli JS e le richieste web
         val loader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/assets/", KlarkUpdate.pathHandler(this))
             .build()
 
         web = WebView(this)
@@ -146,13 +146,23 @@ class MainActivity : Activity(), BridgeHost {
         }
     }
 
+    private val onUpdate: (String) -> Unit = { r ->
+        if (r == "web_updated") {
+            pageReady = false
+            if (::web.isInitialized) web.reload()
+        } else js("window.Klark&&Klark.native.onUpdate&&Klark.native.onUpdate('$r')")
+    }
+
     override fun onResume() {
         super.onResume()
+        KlarkUpdate.listeners.add(onUpdate)
+        KlarkUpdate.check(this, false)
         KlarkBus.activityVisible = true
         js("window.Klark&&Klark.native.onVisibility(true)")
     }
 
     override fun onPause() {
+        KlarkUpdate.listeners.remove(onUpdate)
         KlarkBus.activityVisible = false
         super.onPause()
     }

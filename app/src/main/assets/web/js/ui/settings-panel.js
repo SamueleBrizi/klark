@@ -82,6 +82,17 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     </section>`;
   }
 
+  function updateSection() {
+    const u = P.update && P.update.status();
+    if (!u) return '';
+    const apk = u.apkNeeded;
+    return `<section class="sec"><h3>AGGIORNAMENTI</h3>
+      ${row('Versione', `App 1.0.${u.app} · cervello e comandi 1.0.${u.web}${u.latest ? ' · ultima disponibile 1.0.' + u.latest : ''}`, `<button class="btn" id="upd-check">CONTROLLA</button>`)}
+      <div class="note-box" id="upd-res">Klark si aggiorna da solo: cervello, comandi e interfaccia senza reinstallare. Solo quando cambia la parte interna dell'app serve toccare AGGIORNA APP e poi Installa.</div>
+      ${apk ? row('Nuova versione dell\'app', 'Serve installarla per avere le ultime funzioni', `<button class="btn solid" id="upd-apk">AGGIORNA APP</button>`) : ''}
+    </section>`;
+  }
+
   function diagSection() {
     const d = P.diagnostics() || {};
     const esc = (x) => String(x || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -156,6 +167,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
         ${row('Cancella note', 'Tutto ciò che ha chiesto di ricordare', `<button class="btn danger" id="notes-clear">CANCELLA</button>`)}
       </section>
 
+      ${P.isNative ? safe(updateSection, 'AGGIORNAMENTI') : ''}
       ${P.isNative ? safe(diagSection, 'DIAGNOSTICA') : ''}
 
       <section class="sec"><h3>INFO</h3>
@@ -185,8 +197,27 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     test('pc', '#brain-test-p', '#brain-p-res');
   }
 
+  function bindUpdate() {
+    const c = body.querySelector('#upd-check');
+    if (c) c.addEventListener('click', async () => {
+      const out = body.querySelector('#upd-res');
+      out.textContent = 'Controllo…';
+      const r = await P.update.check();
+      const msg = { web_updated: 'Aggiornato! Ricarico Klark…', apk_needed: 'C\'è una nuova versione dell\'app: tocchi AGGIORNA APP.', up_to_date: 'Klark è già aggiornato all\'ultima versione.', error: 'Non riesco a controllare: verifichi la connessione.' };
+      out.textContent = msg[r.result] || msg.error;
+      if (r.result === 'apk_needed') render();
+    });
+    const a = body.querySelector('#upd-apk');
+    if (a) a.addEventListener('click', () => {
+      const r = P.update.installApk();
+      const out = body.querySelector('#upd-res');
+      out.textContent = r === 'need_permission' ? 'Attivi "Consenti da questa fonte" per Klark, poi torni qui e tocchi di nuovo AGGIORNA APP.' : 'Scarico l\'aggiornamento… tra poco Android le chiederà di toccare Installa.';
+    });
+  }
+
   function bind() {
     bindBrain();
+    bindUpdate();
     body.querySelectorAll('[data-key]').forEach((el) => {
       const key = el.dataset.key;
       const evt = el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : el.type === 'range' ? 'change' : 'change';

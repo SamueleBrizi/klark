@@ -74,6 +74,7 @@ g.Klark.native = {
   onAi: (id, json) => settle(id, J(json)),
   onAiPartial: (id, text) => { const f = aiPartials.get(id); if (f) f(text); },
   onBarge: (kind) => emit('barge', kind || 'wake'),
+  onUpdate: (r) => emit('update', r),
   onPermissions: (j) => emit('permissions', J(j)),
   onVisibility: (v) => emit('visibility', v),
   onBack: () => emit('back'),
@@ -113,6 +114,16 @@ function nativePlatform(N) {
       const { id, p } = waiter('h');
       N.http(url, id);
       return withTimeout(p, 15000, { ok: false, status: 0, body: '' });
+    },
+    update: {
+      status: () => (N.updateStatus ? J(N.updateStatus()) : null),
+      check() {
+        if (!N.updateCheck) return Promise.resolve({ result: 'error' });
+        const { id, p } = waiter('u');
+        N.updateCheck(id);
+        return withTimeout(p, 90000, { result: 'error' });
+      },
+      installApk: () => (N.updateApk ? N.updateApk() : 'error'),
     },
     httpPost(url, body, headers, timeout = 20000) {
       const { id, p } = waiter('h');

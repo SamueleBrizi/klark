@@ -66,10 +66,10 @@ async function askGemini(api, { system, messages, maxTokens, search }) {
   if (useSearch) body.tools = [{ google_search: {} }];
   const models = s.geminiModel ? [s.geminiModel, ...GEMINI_MODELS.filter((m) => m !== s.geminiModel)] : GEMINI_MODELS;
   for (const model of models) {
-    let r = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(body), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, 20000);
+    let r = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(body), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, 30000);
     if (r && r.status === 400 && /thinking/i.test(r.body || '')) {
       delete body.generationConfig.thinkingConfig; // modello che non accetta l'opzione: riprovo senza
-      r = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(body), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, 20000);
+      r = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(body), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, 30000);
     }
     if (r && (r.status === 404 || (r.status === 400 && /not found|not supported/i.test(r.body || '')))) { lastError = model + ': modello non disponibile'; continue; }
     if (r && r.status === 429 && useSearch) {
@@ -77,6 +77,7 @@ async function askGemini(api, { system, messages, maxTokens, search }) {
       down.search = Date.now() + 3600000;
       return askGemini(api, { system, messages, maxTokens, search: false });
     }
+    if (r && r.status === 0 && model !== models[models.length - 1]) { lastError = model + ': nessuna risposta in tempo'; continue; } // provo il modello più leggero
     if (!r || !r.ok) {
       let msg = '';
       try { msg = JSON.parse(r.body).error.message; } catch (e) { msg = (r && (r.error || r.body)) || ''; }

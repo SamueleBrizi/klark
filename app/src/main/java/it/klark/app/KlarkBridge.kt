@@ -97,6 +97,13 @@ class KlarkBridge(private val h: BridgeHost) {
         }
     }
 
+    // ---- Aggiornamenti ----
+    @JavascriptInterface fun updateStatus(): String = KlarkUpdate.status(h.context).toString()
+    @JavascriptInterface fun updateCheck(id: String) = KlarkUpdate.check(h.context, true) { r ->
+        h.js("Klark.native.onHttp(" + JSONObject.quote(id) + "," + JSONObject.quote(JSONObject().put("result", r).toString()) + ")")
+    }
+    @JavascriptInterface fun updateApk(): String = KlarkUpdate.installApk(h.context)
+
     @JavascriptInterface fun httpPost(url: String, body: String, headers: String, timeout: Int, id: String) {
         thread {
             val res = try {

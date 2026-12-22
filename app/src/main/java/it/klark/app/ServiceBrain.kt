@@ -40,7 +40,7 @@ class ServiceBrain(private val service: WakeWordService) : BridgeHost {
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView() {
         val loader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(service))
+            .addPathHandler("/assets/", KlarkUpdate.pathHandler(service))
             .build()
         val w = WebView(service)
         w.setBackgroundColor(Color.TRANSPARENT)
@@ -71,6 +71,7 @@ class ServiceBrain(private val service: WakeWordService) : BridgeHost {
 
     /** Chiamato quando senti "Klark" e l'app non è in primo piano. */
     fun startSession() {
+        inSession = true
         main.post {
             web?.let {
                 it.onResume()
@@ -97,6 +98,7 @@ class ServiceBrain(private val service: WakeWordService) : BridgeHost {
     override fun wokeFromBackground(): Boolean = true
 
     override fun goBackground() {
+        inSession = false
         main.post { overlay.hide() }
     }
 
@@ -110,7 +112,22 @@ class ServiceBrain(private val service: WakeWordService) : BridgeHost {
         } catch (e: Exception) { }
     }
 
+    private var inSession = false
+    private val onUpdate: (String) -> Unit = { r -> if (r == "web_updated") reloadWhenIdle() }
+    init { KlarkUpdate.listeners.add(onUpdate) }
+
+    /** Nuovi file scaricati: ricarico il cervello appena non sto parlando con l'utente. */
+    private fun reloadWhenIdle() {
+        main.post {
+            if (inSession) { main.postDelayed({ reloadWhenIdle() }, 30000); return@post }
+            ready = false
+            web?.reload()
+            KlarkLog.add("Cervello vocale ricaricato con l'aggiornamento")
+        }
+    }
+
     fun destroy() {
+        KlarkUpdate.listeners.remove(onUpdate)
         overlay.destroy()
         voice.shutdown()
         web?.destroy()
