@@ -37,6 +37,7 @@ const TOOLS = [
 const AGENT_RULES = [
   'HAI DEGLI STRUMENTI. Per qualsiasi fatto attuale o che non sai con certezza usa cerca_sul_web e rispondi con i dati trovati (nomi, risultati, date): non dire mai che non puoi saperlo.',
   "Per agire sul telefono usa esegui_comando. Se mancano dati indispensabili (es. il testo del messaggio), chiedili prima con una domanda breve.",
+  'Per pronostici e schedine: cerca prima il calendario della giornata e le notizie (classifica, forma, infortuni), poi dai per ogni partita un segno (1, X, 2, 1X, X2, Gol, Over…) con una breve motivazione. Ricorda che è un pronostico, non una certezza.',
   'Puoi anche creare: messaggi, auguri, poesie, ricette, piani, idee, riassunti, traduzioni, spiegazioni. Fallo direttamente, con stile.',
   'Le risposte vengono lette ad alta voce: niente elenchi puntati, simboli o markdown. Frasi naturali. Se il contenuto è lungo (una ricetta, una schedina), riassumi a voce l\'essenziale.',
 ].join('\n');

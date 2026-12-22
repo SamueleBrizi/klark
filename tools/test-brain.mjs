@@ -103,10 +103,11 @@ const platform = {
       const fr = lastMsg.parts.find((x) => x.functionResponse);
       if (fr) {
         const res = fr.functionResponse.response;
+        if (/schedina/i.test(JSON.stringify(b.contents))) return reply([{ text: 'Ecco la schedina, signore: Lecce-Parma 1X, Juventus-Roma 1, Napoli-Lazio Gol. È un pronostico, non una certezza.' }]);
         return reply([{ text: res.risultato ? 'Ecco cosa ho trovato, signore: ' + res.risultato : 'Fatto, signore. ' + (res.esito || '') }]);
       }
       const q = lastMsg.parts[0].text;
-      if (/chi ha vinto|nobel|risultat/.test(q)) return reply([{ functionCall: { name: 'cerca_sul_web', args: { domanda: q } }, thoughtSignature: 'abc' }]);
+      if (/chi ha vinto|nobel|risultat|schedina/.test(q)) return reply([{ functionCall: { name: 'cerca_sul_web', args: { domanda: q } }, thoughtSignature: 'abc' }]);
       if (/scrivi a|manda|messaggio/.test(q)) return reply([{ functionCall: { name: 'esegui_comando', args: { comando: 'manda un messaggio whatsapp a papà' } } }]);
       if (/ricetta/.test(q)) return reply([{ text: '**Carbonara**: guanciale, uova, pecorino e pepe. Niente panna, mi raccomando!' }]);
       return reply([{ text: 'Ah, ironia finissima. Mi ha quasi fregato, signore.' }]);
@@ -364,7 +365,7 @@ await t('basta', 'soluzione era', 'indovinello: basta');
   console.log(`${ok ? '✅' : '❌'} percezione: usa l'interpretazione alternativa giusta\n     → ${r.say}`);
   if (!ok) fails++;
 }
-await t('fammi una schedina per la prossima giornata di serie a', (r) => /schedina/.test(r.say) && r.show && r.show.list && r.show.list.length > 0, 'schedina: segni per tutta la giornata, lista scritta in chat');
+await t('fammi una schedina per la prossima giornata di serie a', /*senza Gemini: regole*/ (r) => /schedina/.test(r.say) && r.show && r.show.list && r.show.list.length > 0, 'schedina: segni per tutta la giornata, lista scritta in chat');
 await t('pensa a un numero', 'da 1 a 100');
 await t('50', 'Più alto|Più basso|Esatto');
 await t('mi arrendo', 'Era');
@@ -428,7 +429,7 @@ await t('dammi la ricetta della carbonara', (r) => /guanciale/.test(r.say) && !/
 await t('metti la sveglia alle 7', 'sveglia', 'comandi sicuri restano istantanei con le regole');
 {
   const r = await brain.handle('fai la schedina della serie a');
-  const ok = /schedina/.test(r.say) && r.show && /Gemini/.test(r.show.source || '');
+  const ok = /schedina/.test(r.say) && /Juventus-Roma 1/.test(r.say);
   console.log(`${ok ? '✅' : '❌'} schedina con Gemini (ricerca Google)\n     → ${r.say}\n     ${(r.show && r.show.list || []).join(' / ')}`);
   if (!ok) fails++;
 }

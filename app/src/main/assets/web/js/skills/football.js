@@ -382,8 +382,8 @@ export default {
         return { say: `${dayWord(done.date).replace(/^./, (c) => c.toUpperCase())}, ${describe(done)}, in ${done.league}.`, show: SOURCE, last: last('teamResult') };
       }
 
-      if (m.intent === 'predict') return predict(api, s, now);
-      if (m.intent === 'schedina') return schedina(api, s, now);
+      if (m.intent === 'predict') return await predict(api, s, now);
+      if (m.intent === 'schedina') return await schedina(api, s, now);
 
       if (m.intent === 'standings' || m.intent === 'teamRank') {
         const j = await api.json(`${BASE}/v2/sports/soccer/${s.league}/standings`);

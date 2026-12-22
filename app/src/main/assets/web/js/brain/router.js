@@ -11,7 +11,7 @@ import { agentHandle } from './agent.js';
 
 // Con Gemini collegato, queste abilità rispondono subito con le regole (istantanee, anche offline)
 // quando sono sicure; tutto il resto lo ragiona Gemini.
-const INSTANT = { phone: 0.8, channels: 0.8, apps: 0.8, system: 0.8, settings: 0.8, timeinfo: 0.85, math: 0.85, convert: 0.85, lists: 0.8, memory: 0.8, routines: 0.8, fun: 0.8, random: 0.8, weather: 0.85, smalltalk: 0.9, football: 0.96 };
+const INSTANT = { phone: 0.8, channels: 0.8, apps: 0.8, system: 0.8, settings: 0.8, timeinfo: 0.85, math: 0.85, convert: 0.85, lists: 0.8, memory: 0.8, routines: 0.8, fun: 0.8, random: 0.8, weather: 0.85, smalltalk: 0.9 };
 
 const TOPICS = {
   weather: 'meteo', volume: 'volume', torch: 'torcia', contact: 'chiamate e messaggi', calc: 'calcoli',
@@ -102,7 +102,10 @@ export class Brain {
         console.error(e);
         // lo salvo per la DIAGNOSTICA, così si capisce cosa è successo
         try { localStorage.setItem('klark_last_error', new Date().toLocaleString('it-IT') + ' · «' + u.raw + '» · ' + String((e && e.stack) || e).slice(0, 400)); } catch (x) { /* niente */ }
-        reply = { say: this.persona.line('error') };
+        reply = null;
+        // una regola è andata in errore: ci pensa Gemini
+        try { reply = await this.agent(u, this.api()); } catch (x) { reply = null; }
+        if (!reply) reply = { say: this.persona.line('error') };
       }
     }
     if (!reply || !reply.say) reply = { say: this.persona.line('notUnderstood'), expect: true };
@@ -112,6 +115,18 @@ export class Brain {
     this.store.data.ctx = this.ctx.toJSON();
     this.store.save();
     return reply;
+  }
+
+  /** Gemini come cervello principale (null se non collegato o non risponde). */
+  async agent(u, api) {
+    if (!(this.store.settings.geminiKey || '').trim() || (api.platform.online && !api.platform.online())) return null;
+    const r = await agentHandle(api, u.raw, async (cmd) => {
+      const um = makeUtterance(cmd);
+      if (!um.text) return null;
+      try { return await this.core(um, api, false); } catch (e) { return { say: 'Il comando non è riuscito: ' + String(e && e.message || e).slice(0, 80) }; }
+    });
+    if (r && !r.pending && !r.last) this.ctx.setLast('agent', 'chat', {});
+    return r;
   }
 
   async route(u) {
@@ -201,24 +216,25 @@ export class Brain {
     const last = this.ctx.getLast();
     const followish = FOLLOW_MARKER.test(u.text) || u.words.length <= 6;
     const strongOther = best && best.m.score >= 0.85 && best.sk.id !== (last && last.skill);
-    if (last && !strongOther && (followish || !best || best.m.score < 0.6)) {
+    const geminiOn = allowAI && (this.store.settings.geminiKey || '').trim();
+    if (last && !strongOther && (followish || !best || best.m.score < 0.6) && (!geminiOn || INSTANT[last.skill] !== undefined)) {
       const sk = this.byId(last.skill);
       const f = sk && sk.followUp ? sk.followUp(u, last, api) : null;
       if (f) return this.apply(sk, await sk.run(f, u, api));
     }
 
     // 3b) Cervello principale Gemini: ragiona, cerca su Google e usa le abilità di Klark come strumenti
-    if (allowAI && (this.store.settings.geminiKey || '').trim() && !(api.platform.online && !api.platform.online())) {
+    if (allowAI) {
       const instant = best && INSTANT[best.sk.id] !== undefined && best.m.score >= INSTANT[best.sk.id];
       if (!instant) {
-        const r = await agentHandle(api, u.raw, async (cmd) => {
-          const um = makeUtterance(cmd);
-          return um.text ? this.core(um, api, false) : null;
-        });
-        if (r) {
-          if (!r.pending && !r.last) this.ctx.setLast('agent', 'chat', {});
-          return r;
-        }
+        const r = await this.agent(u, api);
+        if (r) return r;
+      } else {
+        // comando istantaneo con le regole; se non sa rispondere, passa a Gemini
+        const r = await best.sk.run(best.m, u, api);
+        if (r && r.say) return this.apply(best.sk, r);
+        const g = await this.agent(u, api);
+        if (g) return g;
       }
     }
 
