@@ -59,57 +59,67 @@ async function askGemini(api, { system, messages, maxTokens, search }) {
   const key = (s.geminiKey || '').replace(/\s+/g, '');
   if (!key || Date.now() < down.gemini) return null;
   const useSearch = search && Date.now() >= down.search;
-  const body = {
-    systemInstruction: { parts: [{ text: system }] },
-    contents: messages.map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text }] })),
-    generationConfig: { maxOutputTokens: maxTokens, temperature: 0.8, thinkingConfig: { thinkingBudget: 0 } },
-  };
-  if (useSearch) body.tools = [{ google_search: {} }];
+  const contents = messages.map((m) => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.text }] }));
+  // Tre formati della stessa richiesta, dal più completo al più semplice: se Google rifiuta (errore 400)
+  // provo il successivo. Il limite di lunghezza è alto perché i modelli che "ragionano" lo consumano
+  // pensando: la brevità la ottengo dalle istruzioni e da cleanAnswer.
+  const variants = [
+    () => {
+      const b = { systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: 2048, temperature: 0.8 } };
+      if (useSearch) b.tools = [{ google_search: {} }];
+      return b;
+    },
+    () => ({ systemInstruction: { parts: [{ text: system }] }, contents }),
+    () => {
+      const c = JSON.parse(JSON.stringify(contents));
+      c[0].parts[0].text = system + '\n\n---\n\n' + c[0].parts[0].text;
+      return { contents: c };
+    },
+  ];
   const models = s.geminiModel ? [s.geminiModel, ...GEMINI_MODELS.filter((m) => m !== s.geminiModel)] : GEMINI_MODELS;
+  const errs = [];
   for (const model of models) {
-    let r = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(body), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, 30000);
-    if (r && r.status === 400 && /thinking/i.test(r.body || '')) {
-      delete body.generationConfig.thinkingConfig; // modello che non accetta l'opzione: riprovo senza
-      r = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(body), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, 30000);
-    }
-    if (r && (r.status === 404 || (r.status === 400 && /not found|not supported/i.test(r.body || '')))) { lastError = model + ': modello non disponibile'; continue; }
-    if (r && r.status === 429 && useSearch) {
-      // finite le ricerche Google gratuite: continuo senza ricerca
-      down.search = Date.now() + 3600000;
-      return askGemini(api, { system, messages, maxTokens, search: false });
-    }
-    if (r && (r.status === 0 || r.status === 500 || r.status === 503 || (r.status === 429 && !useSearch)) && model !== models[models.length - 1]) {
-      lastError = model + ': ' + (r.status === 0 ? 'nessuna risposta in tempo' : 'sovraccarico');
-      continue; // modello occupato: provo il prossimo
-    }
-    if (r && r.status === 400 && /system|instruction|developer/i.test(r.body || '') && body.systemInstruction) {
-      // alcuni modelli (Gemma) non accettano le istruzioni di sistema: le metto nel primo messaggio
-      const sys2 = body.systemInstruction.parts[0].text;
-      delete body.systemInstruction;
-      body.contents[0].parts[0].text = sys2 + '\n\n' + body.contents[0].parts[0].text;
-      delete body.generationConfig.thinkingConfig;
-      const r2 = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(body), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, 30000);
-      if (r2 && r2.ok) r = r2;
-    }
-    if (!r || !r.ok) {
+    for (let v = 0; v < variants.length; v++) {
+      const body = variants[v]();
+      const r = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(body), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, 30000);
       let msg = '';
-      try { msg = JSON.parse(r.body).error.message; } catch (e) { msg = (r && (r.error || r.body)) || ''; }
-      lastError = `${model}: ${r ? 'errore ' + r.status : 'nessuna risposta'}${msg ? ' – ' + String(msg).slice(0, 160) : ''}`;
-      down.gemini = Date.now() + (r && r.status === 429 ? 60000 : r && (r.status === 400 || r.status === 403) ? 600000 : 30000);
-      return null;
-    }
-    try {
-      const data = JSON.parse(r.body);
-      const cand = data.candidates && data.candidates[0];
-      const text = ((cand && cand.content && cand.content.parts) || []).map((p) => p.text || '').join('').trim();
-      if (!text) return null;
-      if (s.geminiModel !== model) api.store.set('geminiModel', model);
-      const chunk = cand.groundingMetadata && (cand.groundingMetadata.groundingChunks || []).find((c) => c.web);
-      return { text, brain: 'gemini', source: chunk ? { title: chunk.web.title, url: chunk.web.uri } : null };
-    } catch (e) {
-      return null;
+      try { msg = JSON.parse(r.body).error.message; } catch (e) { msg = (r && r.error) || ''; }
+      const code = r ? r.status : 0;
+      if (r && r.ok) {
+        try {
+          const data = JSON.parse(r.body);
+          const cand = data.candidates && data.candidates[0];
+          const text = ((cand && cand.content && cand.content.parts) || []).filter((p) => !p.thought).map((p) => p.text || '').join('').trim();
+          if (text) {
+            if (s.geminiModel !== model) api.store.set('geminiModel', model);
+            const chunk = cand.groundingMetadata && (cand.groundingMetadata.groundingChunks || []).find((c) => c.web);
+            lastError = '';
+            return { text, brain: 'gemini', source: chunk ? { title: chunk.web.title, url: chunk.web.uri } : null };
+          }
+          errs.push(`${model}: risposta vuota (${(cand && cand.finishReason) || 'nessun motivo'})`);
+        } catch (e) {
+          errs.push(`${model}: risposta illeggibile`);
+        }
+        break; // risposta vuota: provo un altro modello
+      }
+      if (code === 401 || code === 403 || /API key|API_KEY/i.test(msg)) {
+        // la chiave non va: inutile provare altri modelli
+        lastError = `Chiave rifiutata (errore ${code}): ${String(msg).slice(0, 140)}`;
+        down.gemini = Date.now() + 120000;
+        return null;
+      }
+      if (code === 429 && useSearch && v === 0) {
+        // finite le ricerche Google gratuite: rifaccio tutto senza ricerca
+        down.search = Date.now() + 3600000;
+        return askGemini(api, { system, messages, maxTokens, search: false });
+      }
+      errs.push(`${model}${v ? ' (formato ' + (v + 1) + ')' : ''}: errore ${code}${msg ? ' – ' + String(msg).slice(0, 90) : ''}`);
+      if (code === 400) continue; // richiesta rifiutata: provo un formato più semplice
+      break; // non disponibile, sovraccarico o senza risposta: passo al modello successivo
     }
   }
+  lastError = errs.slice(-3).join(' | ');
+  down.gemini = Date.now() + 20000;
   return null;
 }
 

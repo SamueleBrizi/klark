@@ -90,6 +90,12 @@ const platform = {
     if (geminiMode === 'down') return { ok: false, status: 500, body: '' };
     if (/:11434\/api\/chat/.test(url)) return { ok: false, status: 0, body: '' };
     const b = JSON.parse(body);
+    if (geminiMode === 'picky') {
+      // come Google oggi: il primo modello è sovraccarico, il secondo rifiuta le opzioni extra
+      if (/gemini-flash-latest/.test(url)) return { ok: false, status: 503, body: '{"error":{"message":"high demand"}}' };
+      if (b.generationConfig) return { ok: false, status: 400, body: '{"error":{"message":"Request contains an invalid argument."}}' };
+    }
+    if (!b.systemInstruction) b.systemInstruction = { parts: [{ text: '' }] };
     const last = b.contents[b.contents.length - 1].parts[0].text;
     let text = 'Ah, ironia finissima. Mi ha quasi fregato, signore.';
     if (/COMANDI|Comandi:/.test(b.systemInstruction.parts[0].text)) text = /abbassa/.test(last) ? 'abbassa il volume' : 'CHAT';
@@ -393,6 +399,8 @@ await t('sei proprio un genio eh', 'ironia finissima', 'Gemini: coglie l\'ironia
   console.log(`${ok ? '✅' : '❌'} domande di attualità: Gemini cerca su Google e mostra la fonte\n     → ${r.say} | poi: ${more}`);
   if (!ok) fails++;
 }
+geminiMode = 'picky';
+await t('che bella giornata per non fare niente eh', 'ironia finissima', 'Gemini: modello sovraccarico + richiesta rifiutata → prova altro modello e formato più semplice');
 geminiMode = 'down';
 await t('raccontami una barzelletta', '.+', 'Gemini giù: Klark risponde lo stesso con le sue regole');
 store.set('geminiKey', '');
