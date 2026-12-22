@@ -15,8 +15,11 @@ export function createOverlayHud({ orb }) {
       el.textContent = text || '';
       el.classList.toggle('partial', !!partial);
     },
-    showKlark(text) {
-      $('klark-text').textContent = text || '';
+    showKlark(text, show) {
+      const el = $('klark-text');
+      el.textContent = (text || '') + (show && Array.isArray(show.list) && show.list.length ? '\n\n' + show.list.join('\n') : '');
+      el.classList.toggle('has-list', !!(show && Array.isArray(show.list) && show.list.length));
+      el.scrollTop = 0;
     },
     reset() {
       $('user-text').textContent = '';

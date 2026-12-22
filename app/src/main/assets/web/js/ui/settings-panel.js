@@ -202,7 +202,9 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     if (c) c.addEventListener('click', async () => {
       const out = body.querySelector('#upd-res');
       out.textContent = 'Controllo…';
+      try { localStorage.setItem('klark_reopen_settings', '1'); } catch (e) { /* niente */ }
       const r = await P.update.check();
+      if (r.result !== 'web_updated') { try { localStorage.removeItem('klark_reopen_settings'); } catch (e) { /* niente */ } }
       const msg = { web_updated: 'Aggiornato! Ricarico Klark…', apk_needed: 'C\'è una nuova versione dell\'app: tocchi AGGIORNA APP.', up_to_date: 'Klark è già aggiornato all\'ultima versione.', error: 'Non riesco a controllare: verifichi la connessione.' };
       out.textContent = msg[r.result] || msg.error;
       if (r.result === 'apk_needed') render();

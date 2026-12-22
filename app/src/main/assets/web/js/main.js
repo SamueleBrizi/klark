@@ -42,6 +42,24 @@ on('visibility', (v) => { if (v) refreshStatus(); });
 document.getElementById('btn-mic').addEventListener('click', () => session.start());
 document.getElementById('orb-frame').addEventListener('click', () => session.start());
 document.getElementById('btn-log').addEventListener('click', () => { hud.renderLog(); hud.openPanel('panel-log'); });
+// Appena aggiornato (da solo o con CONTROLLA): avviso visibile, e se ero nelle impostazioni ci torno
+setTimeout(() => {
+  try {
+    const st = platform.update && platform.update.status();
+    if (!st) return;
+    const seen = Number(localStorage.getItem('klark_web_seen') || 0);
+    localStorage.setItem('klark_web_seen', String(st.web));
+    if (seen && st.web > seen) {
+      hud.toast(`✓ KLARK AGGIORNATO ALLA VERSIONE 1.0.${st.web}`, 5000);
+      sounds.ready && sounds.ready();
+    }
+    if (localStorage.getItem('klark_reopen_settings')) {
+      localStorage.removeItem('klark_reopen_settings');
+      document.getElementById('btn-settings').click();
+    }
+  } catch (e) { /* niente */ }
+}, 600);
+
 // Nuova versione dell'app disponibile: avviso discreto, si apre il pannello SISTEMA
 on('update', (r) => {
   if (r !== 'apk_needed' || document.getElementById('upd-banner')) return;

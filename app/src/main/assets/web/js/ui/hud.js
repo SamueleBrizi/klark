@@ -40,7 +40,7 @@ export function createHud({ store, orb }) {
   }
 
   function showKlark(text, show) {
-    klarkEl.textContent = text;
+    klarkEl.textContent = text + (show && Array.isArray(show.list) && show.list.length ? '\n\n' + show.list.join('\n') : '');
     fresh(klarkEl);
     sourceEl.textContent = show && show.source ? '↳ FONTE · ' + show.source + (show.url ? '  ↗' : '') : '';
     sourceEl.dataset.url = (show && show.url) || '';

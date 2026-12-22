@@ -3,6 +3,7 @@
 
 import { stripMarker, FOLLOW_MARKER } from '../brain/text.js';
 import { askAI, aiReady } from '../brain/ai.js';
+import { cloudAsk, cloudConfigured } from '../brain/cloud.js';
 
 const BASE = 'https://site.api.espn.com/apis';
 
@@ -203,7 +204,7 @@ async function predict(api, s, now) {
   const extra = `Partite da pronosticare in ${s.leagueName}: ${facts.join('; ')}. Analisi: ${lines.join('; ')}.`;
   const lastP = { intent: 'football', slots: { ...s, kind: 'predict' }, extra };
   if (aiReady(api) && facts.length) {
-    const ans = await askAI(api, 'Dammi il tuo pronostico ragionato su queste partite, in breve.', extra, { timeoutMs: 10000, sentences: 3 });
+    const ans = await askAI(api, 'Dammi il tuo pronostico ragionato su queste partite, in breve, considerando anche forma recente e assenze.', extra, { timeoutMs: 10000, sentences: 4, search: true });
     if (ans) return { say: ans, show: SOURCE, last: lastP, expect: true };
   }
   return {
@@ -216,6 +217,55 @@ async function predict(api, s, now) {
 
 const SOURCE = { source: 'ESPN · dati partite', url: 'https://www.espn.com/soccer/' };
 
+/** Segno "da classifica" quando non c'è il cervello potente. */
+function heuristicSign(H, A) {
+  if (!H || !A || H.points == null || A.points == null) return { sign: 'X', why: 'dati insufficienti, partita aperta' };
+  const g = (x) => Math.max(1, x.played || 1);
+  const diff = H.points / g(H) - A.points / g(A) + 0.3;
+  if (diff > 0.7) return { sign: '1', why: `${H.rank}ª contro ${A.rank}ª, e gioca in casa` };
+  if (diff > 0.3) return { sign: '1X', why: 'meglio in classifica e c\'è il fattore campo' };
+  if (diff > -0.15) return { sign: 'X', why: 'squadre vicine in classifica' };
+  if (diff > -0.6) return { sign: 'X2', why: 'ospiti leggermente più forti' };
+  return { sign: '2', why: `${A.rank}ª contro ${H.rank}ª in classifica` };
+}
+
+/**
+ * Schedina per la prossima giornata: tutte le partite in programma nei prossimi giorni.
+ * Con il cervello potente (Gemini) ragiona su classifica, forma e notizie aggiornate cercando su Google.
+ */
+async function schedina(api, s, now) {
+  const ev = (await scoreboard(api, s.league, now, addDays(now, 9))).filter((e) => e.state === 'pre');
+  if (!ev.length) return { say: `Non trovo partite in programma in ${s.leagueName} nei prossimi giorni, {h}.`, show: SOURCE };
+  // la "giornata" = le partite entro 4 giorni dalla prima
+  const round = ev.filter((e) => e.date - ev[0].date < 4 * 86400000).slice(0, 12);
+  let table = [];
+  try { table = parseStandings(await api.json(`${BASE}/v2/sports/soccer/${s.league}/standings`)); } catch (e) { table = []; }
+  const find = (raw, name) => table.find((x) => x.raw === raw || x.raw.includes(raw) || raw.includes(x.raw) || x.team === name);
+  const rows = round.map((e) => ({ e, H: find(e.rawHome, e.home), A: find(e.rawAway, e.away) }));
+  const when = dayWord(round[0].date);
+  let picks = null;
+
+  if (cloudConfigured(api.store)) {
+    const data = rows.map(({ e, H, A }) => `${e.home}-${e.away} (${dayWord(e.date)} ${hhmm(e.date)})${H && A ? ` · classifica: ${e.home} ${H.rank}ª ${H.points} pt, ${e.away} ${A.rank}ª ${A.points} pt` : ''}`).join('\n');
+    const system = 'Sei un esperto di calcio italiano e scommesse sportive. Ragioni su classifica, forma recente, scontri diretti, infortuni e squalifiche, motivazioni. Cerca le notizie aggiornate. Rispondi SOLO con una riga per partita, nel formato esatto: Casa-Trasferta | SEGNO | motivo in massimo 12 parole. SEGNO è uno tra: 1, X, 2, 1X, X2, 12, GOL, NOGOL, OVER 2.5, UNDER 2.5. Nessun altro testo.';
+    const r = await cloudAsk(api, { system, messages: [{ role: 'user', text: `Fai la schedina per queste partite di ${s.leagueName}:\n${data}` }], search: true, maxTokens: 900 });
+    if (r && r.text) {
+      const parsed = r.text.split('\n').map((l) => l.replace(/^[\s*\-•\d.)]+/, '').replace(/\*/g, '').split('|').map((x) => x.trim())).filter((p) => p.length >= 3 && p[1]);
+      if (parsed.length >= Math.min(3, rows.length)) picks = parsed.map((p) => ({ match: p[0], sign: p[1].toUpperCase(), why: p[2] }));
+    }
+  }
+  if (!picks) picks = rows.map(({ e, H, A }) => ({ match: `${e.home}-${e.away}`, ...heuristicSign(H, A) }));
+
+  const spoken = picks.slice(0, 5).map((p) => `${p.match.replace('-', ' contro ')}: ${p.sign.replace(/^X$/, 'ics').replace('1X', 'uno ics').replace('X2', 'ics due').replace('OVER 2.5', 'over due e mezzo').replace('UNDER 2.5', 'under due e mezzo')}`).join('; ');
+  const more = picks.length > 5 ? ` Le altre ${picks.length - 5} le trova scritte qui sotto, con le motivazioni.` : ' Le motivazioni le trova scritte qui sotto.';
+  return {
+    say: `Ecco la mia schedina per la giornata di ${s.leagueName} che inizia ${when}. ${spoken}.${more} Resta un pronostico, non una certezza: giochi con la testa.`,
+    show: { source: cloudConfigured(api.store) ? 'Klark · Gemini con ricerca Google + ESPN' : 'Klark · classifica ESPN', url: SOURCE.url, list: picks.map((p) => `${p.match} → ${p.sign}${p.why ? ' · ' + p.why : ''}`) },
+    last: { intent: 'football', slots: { ...s, kind: 'schedina' }, extra: 'Schedina proposta: ' + picks.map((p) => `${p.match} ${p.sign} (${p.why})`).join('; ') },
+    expect: true,
+  };
+}
+
 export default {
   id: 'football',
 
@@ -223,6 +273,11 @@ export default {
     const t = u.text;
     const team0 = findTeam(t);
     const last = api && api.ctx && api.ctx.getLast();
+    if (/\b(schedin\w*|bolletta|multipla)\b/.test(t) || (/\b(prossima giornata|prossimo turno|giornata di|turno di)\b/.test(t) && /\b(pronostic\w*|consigli\w*|segn\w*|gioc\w*|punt\w*|scommess\w*)\b/.test(t))) {
+      const ls = last && last.intent === 'football' ? last.slots : {};
+      const league = findLeague(t) || LEAGUES.find((l) => l.id === ls.league) || DEFAULT_LEAGUE;
+      return { score: 0.97, intent: 'schedina', slots: { league: league.id, leagueName: league.name } };
+    }
     const predict = /\b(pronostic\w*|chi vince\w*|chi vincera|chi la vince|vincitric\w*|vincent\w*|favorit\w*|come finira\w*|come finiranno|chi passa|chi e favorit\w*|su chi punt\w*|schedina)\b/.test(t) ||
       (/\bsecondo te\b/.test(t) && /\b(vinc\w*|finisc\w*|finira\w*|partit\w*|perde\w*)\b/.test(t));
     if (predict && (team0 || findLeague(t) || SOCCER_CTX.test(t) || (last && last.intent === 'football'))) {
@@ -328,6 +383,7 @@ export default {
       }
 
       if (m.intent === 'predict') return predict(api, s, now);
+      if (m.intent === 'schedina') return schedina(api, s, now);
 
       if (m.intent === 'standings' || m.intent === 'teamRank') {
         const j = await api.json(`${BASE}/v2/sports/soccer/${s.league}/standings`);

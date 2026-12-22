@@ -33,3 +33,6 @@ body[data-state='listening'] { --accent: var(--cyan-hi); }
 body[data-state='thinking'] { --accent: var(--amber); }
 body[data-state='speaking'] { --accent: var(--green); }
 body[data-state='error'] { --accent: var(--red); }
+
+#klark-text { white-space: pre-line; }
+#klark-text.has-list { display: block; -webkit-line-clamp: unset; max-height: 118px; overflow-y: auto; font-size: 14px; }

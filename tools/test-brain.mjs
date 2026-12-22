@@ -99,6 +99,7 @@ const platform = {
     const last = b.contents[b.contents.length - 1].parts[0].text;
     let text = 'Ah, ironia finissima. Mi ha quasi fregato, signore.';
     if (/COMANDI|Comandi:/.test(b.systemInstruction.parts[0].text)) text = /abbassa/.test(last) ? 'abbassa il volume' : 'CHAT';
+    else if (/schedina/.test(last)) text = last.split('\n').slice(1).map((l) => l.split(' (')[0] + ' | 1X | in forma e gioca in casa').join('\n');
     else if (/nobel/.test(last)) text = 'Il Nobel per la letteratura è andato a una scrittrice coreana. La giuria ha premiato la sua prosa poetica. È la prima volta per il suo paese.';
     const cand = { content: { parts: [{ text }] } };
     if (b.tools) cand.groundingMetadata = { groundingChunks: [{ web: { title: 'gazzetta.it', uri: 'https://www.gazzetta.it/x' } }] };
@@ -347,6 +348,7 @@ await t('basta', 'soluzione era', 'indovinello: basta');
   console.log(`${ok ? '✅' : '❌'} percezione: usa l'interpretazione alternativa giusta\n     → ${r.say}`);
   if (!ok) fails++;
 }
+await t('fammi una schedina per la prossima giornata di serie a', (r) => /schedina/.test(r.say) && r.show && r.show.list && r.show.list.length > 0, 'schedina: segni per tutta la giornata, lista scritta in chat');
 await t('pensa a un numero', 'da 1 a 100');
 await t('50', 'Più alto|Più basso|Esatto');
 await t('mi arrendo', 'Era');
@@ -397,6 +399,12 @@ await t('sei proprio un genio eh', 'ironia finissima', 'Gemini: coglie l\'ironia
   const g = posts.filter((p) => /generativelanguage/.test(p.url)).pop();
   const ok = /Nobel per la letteratura/.test(r.say) && /prima volta/.test(more || '') && g.body.tools && /gazzetta/.test(JSON.stringify(r));
   console.log(`${ok ? '✅' : '❌'} domande di attualità: Gemini cerca su Google e mostra la fonte\n     → ${r.say} | poi: ${more}`);
+  if (!ok) fails++;
+}
+{
+  const r = await brain.handle('fai la schedina della serie a');
+  const ok = /schedina/.test(r.say) && r.show && /Gemini/.test(r.show.source || '');
+  console.log(`${ok ? '✅' : '❌'} schedina con Gemini (ricerca Google)\n     → ${r.say}\n     ${(r.show && r.show.list || []).join(' / ')}`);
   if (!ok) fails++;
 }
 geminiMode = 'picky';
