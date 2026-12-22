@@ -124,6 +124,56 @@ async function askGemini(api, { system, messages, maxTokens, search }) {
 }
 
 /**
+ * Chiamata "grezza" a Gemini con una richiesta già pronta (usata dall'agente: strumenti, ricerca).
+ * Prova i modelli in ordine; se Google rifiuta la richiesta (400) riprova senza le opzioni extra.
+ * Restituisce { data, model } oppure null (motivo in lastError).
+ */
+export async function geminiCall(api, body, { timeout = 30000 } = {}) {
+  const s = api.store.settings;
+  const key = (s.geminiKey || '').replace(/\s+/g, '');
+  if (!key || Date.now() < down.gemini) return null;
+  if (api.platform.online && !api.platform.online()) return null;
+  const models = s.geminiModel ? [s.geminiModel, ...GEMINI_MODELS.filter((m) => m !== s.geminiModel)] : GEMINI_MODELS;
+  const errs = [];
+  for (const model of models) {
+    let b = body;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await api.platform.httpPost(GEMINI_URL(model), JSON.stringify(b), { 'Content-Type': 'application/json', 'x-goog-api-key': key }, timeout);
+      const code = r ? r.status : 0;
+      let msg = '';
+      try { msg = JSON.parse(r.body).error.message; } catch (e) { msg = (r && r.error) || ''; }
+      if (r && r.ok) {
+        try {
+          const data = JSON.parse(r.body);
+          if (s.geminiModel !== model) api.store.set('geminiModel', model);
+          lastUsed = 'gemini';
+          return { data, model };
+        } catch (e) { errs.push(model + ': risposta illeggibile'); break; }
+      }
+      if (code === 401 || code === 403 || /API key|API_KEY/i.test(msg)) {
+        lastError = `Chiave rifiutata (errore ${code}): ${String(msg).slice(0, 140)}`;
+        down.gemini = Date.now() + 120000;
+        return null;
+      }
+      errs.push(`${model}: errore ${code}${msg ? ' – ' + String(msg).slice(0, 90) : ''}`);
+      if (code === 400 && attempt === 0 && b.generationConfig) {
+        b = { ...b };
+        delete b.generationConfig; // riprovo con la richiesta più semplice
+        continue;
+      }
+      break;
+    }
+    if (errs.length && /errore 400/.test(errs[errs.length - 1]) && body.tools && body.tools.some((t) => t.functionDeclarations)) continue;
+  }
+  lastError = errs.slice(-3).join(' | ');
+  return null;
+}
+
+export function geminiError() {
+  return lastError;
+}
+
+/**
  * Chiede ai cervelli esterni. `messages` = [{role:'user'|'assistant', text}], l'ultimo è la domanda.
  * Restituisce { text, brain, source? } oppure null.
  */

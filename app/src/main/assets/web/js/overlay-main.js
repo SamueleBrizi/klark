@@ -37,3 +37,13 @@ document.getElementById('orb-frame').addEventListener('click', () => session.sta
 if (store.settings.voice) platform.setVoice(store.settings.voice);
 hud.setState('idle');
 platform.ready();
+
+// Aggiornamenti automatici e silenziosi: controllo all'avvio e ogni mezz'ora (al massimo ogni 10 minuti)
+function autoUpdate() {
+  try {
+    const st = platform.update && platform.update.status();
+    if (st && Date.now() - (st.lastCheck || 0) > 10 * 60000) platform.update.check();
+  } catch (e) { /* niente */ }
+}
+setTimeout(autoUpdate, 4000);
+setInterval(autoUpdate, 30 * 60000);

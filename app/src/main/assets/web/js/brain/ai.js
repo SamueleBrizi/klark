@@ -21,7 +21,7 @@ export function aiReady(api) {
 }
 
 /** Istruzioni per i cervelli potenti (PC / Gemini): qui possiamo chiedere molto di più che al modello piccolo. */
-function richSystem({ persona, store, context }) {
+export function richSystem({ persona, store, context, agent = false }) {
   const now = new Date();
   const h = persona.H();
   const s = store.settings;
@@ -33,7 +33,7 @@ function richSystem({ persona, store, context }) {
     `Sei arguto: cogli l'ironia, le battute, i doppi sensi e i giochi di parole e rispondi a tono. Con gli indovinelli ragiona e scherza.`,
     `Segui il filo della conversazione: frasi brevi come "e domani?" o "perché?" si riferiscono a quello di cui si stava parlando.`,
     `Se ti chiedono un parere, dallo con convinzione e una motivazione. Se non sai una cosa, dillo con onestà invece di inventare.`,
-    `Non dire mai di essere un modello di Google o di altre aziende: sei Klark. Non puoi aprire app o mandare messaggi da qui: se te lo chiedono, invita a dirlo come comando.`,
+    `Non dire mai di essere un modello di Google o di altre aziende: sei Klark.` + (agent ? '' : ` Non puoi aprire app o mandare messaggi da qui: se te lo chiedono, invita a dirlo come comando.`),
     `Oggi è ${now.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ore ${now.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}.`,
     s.city ? `L'utente vive a ${s.city}.` : '',
     store.data.notes && store.data.notes.length ? `Cose che sai di lui: ${store.data.notes.slice(-15).map((n) => n.text).join('; ').slice(0, 900)}.` : '',
@@ -41,7 +41,7 @@ function richSystem({ persona, store, context }) {
   ].filter(Boolean).join('\n');
 }
 
-function richMessages(store, question) {
+export function richMessages(store, question) {
   const log = store.data.log.slice(-13, -1).map((e) => ({ role: e.role === 'user' ? 'user' : 'assistant', text: String(e.text).slice(0, 600) }));
   while (log.length && log[0].role !== 'user') log.shift(); // Gemini vuole che si parta dall'utente
   const msgs = [];

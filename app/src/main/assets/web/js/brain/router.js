@@ -7,6 +7,11 @@ import { aiReady } from './ai.js';
 import { understand } from './understand.js';
 import { recall, teach, correctionOf, lessonOf, previousUserText } from './learn.js';
 import { freeTalk } from '../skills/mind.js';
+import { agentHandle } from './agent.js';
+
+// Con Gemini collegato, queste abilità rispondono subito con le regole (istantanee, anche offline)
+// quando sono sicure; tutto il resto lo ragiona Gemini.
+const INSTANT = { phone: 0.8, channels: 0.8, apps: 0.8, system: 0.8, settings: 0.8, timeinfo: 0.85, math: 0.85, convert: 0.85, lists: 0.8, memory: 0.8, routines: 0.8, fun: 0.8, random: 0.8, weather: 0.85, smalltalk: 0.9, football: 0.96 };
 
 const TOPICS = {
   weather: 'meteo', volume: 'volume', torch: 'torcia', contact: 'chiamate e messaggi', calc: 'calcoli',
@@ -95,6 +100,8 @@ export class Brain {
         reply = await this.route(u);
       } catch (e) {
         console.error(e);
+        // lo salvo per la DIAGNOSTICA, così si capisce cosa è successo
+        try { localStorage.setItem('klark_last_error', new Date().toLocaleString('it-IT') + ' · «' + u.raw + '» · ' + String((e && e.stack) || e).slice(0, 400)); } catch (x) { /* niente */ }
         reply = { say: this.persona.line('error') };
       }
     }
@@ -198,6 +205,21 @@ export class Brain {
       const sk = this.byId(last.skill);
       const f = sk && sk.followUp ? sk.followUp(u, last, api) : null;
       if (f) return this.apply(sk, await sk.run(f, u, api));
+    }
+
+    // 3b) Cervello principale Gemini: ragiona, cerca su Google e usa le abilità di Klark come strumenti
+    if (allowAI && (this.store.settings.geminiKey || '').trim() && !(api.platform.online && !api.platform.online())) {
+      const instant = best && INSTANT[best.sk.id] !== undefined && best.m.score >= INSTANT[best.sk.id];
+      if (!instant) {
+        const r = await agentHandle(api, u.raw, async (cmd) => {
+          const um = makeUtterance(cmd);
+          return um.text ? this.core(um, api, false) : null;
+        });
+        if (r) {
+          if (!r.pending && !r.last) this.ctx.setLast('agent', 'chat', {});
+          return r;
+        }
+      }
     }
 
     if (best && best.m.score >= 0.6) return this.apply(best.sk, await best.sk.run(best.m, u, api));

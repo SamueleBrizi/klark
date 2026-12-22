@@ -96,7 +96,23 @@ const platform = {
       if (b.generationConfig) return { ok: false, status: 400, body: '{"error":{"message":"Request contains an invalid argument."}}' };
     }
     if (!b.systemInstruction) b.systemInstruction = { parts: [{ text: '' }] };
+    const reply = (parts, extra = {}) => ({ ok: true, status: 200, body: JSON.stringify({ candidates: [{ content: { role: 'model', parts }, ...extra }] }) });
+    // agente con strumenti
+    if (b.tools && b.tools.some((x) => x.functionDeclarations)) {
+      const lastMsg = b.contents[b.contents.length - 1];
+      const fr = lastMsg.parts.find((x) => x.functionResponse);
+      if (fr) {
+        const res = fr.functionResponse.response;
+        return reply([{ text: res.risultato ? 'Ecco cosa ho trovato, signore: ' + res.risultato : 'Fatto, signore. ' + (res.esito || '') }]);
+      }
+      const q = lastMsg.parts[0].text;
+      if (/chi ha vinto|nobel|risultat/.test(q)) return reply([{ functionCall: { name: 'cerca_sul_web', args: { domanda: q } }, thoughtSignature: 'abc' }]);
+      if (/scrivi a|manda|messaggio/.test(q)) return reply([{ functionCall: { name: 'esegui_comando', args: { comando: 'manda un messaggio whatsapp a papà' } } }]);
+      if (/ricetta/.test(q)) return reply([{ text: '**Carbonara**: guanciale, uova, pecorino e pepe. Niente panna, mi raccomando!' }]);
+      return reply([{ text: 'Ah, ironia finissima. Mi ha quasi fregato, signore.' }]);
+    }
     const last = b.contents[b.contents.length - 1].parts[0].text;
+    if (b.tools && b.tools.some((x) => x.google_search) && /coppa/i.test(last)) return reply([{ text: 'Ieri in Coppa Italia la Juventus ha battuto il Torino 2 a 1.' }], { groundingMetadata: { groundingChunks: [{ web: { title: 'gazzetta.it', uri: 'https://www.gazzetta.it/x' } }] } });
     let text = 'Ah, ironia finissima. Mi ha quasi fregato, signore.';
     if (/COMANDI|Comandi:/.test(b.systemInstruction.parts[0].text)) text = /abbassa/.test(last) ? 'abbassa il volume' : 'CHAT';
     else if (/schedina/.test(last)) text = last.split('\n').slice(1).map((l) => l.split(' (')[0] + ' | 1X | in forma e gioca in casa').join('\n');
@@ -385,22 +401,31 @@ aiOn = false;
 // ---------- Cervello potente (Gemini / PC) ----------
 store.set('geminiKey', 'AIzaTEST');
 store.set('pcUrl', '192.168.1.20');
-await t('sei proprio un genio eh', 'ironia finissima', 'Gemini: coglie l\'ironia nella chiacchiera libera');
+await t('sei proprio un genio eh', 'ironia finissima', 'Gemini cervello principale: coglie l\'ironia');
 {
   const g = posts.filter((p) => /generativelanguage/.test(p.url)).pop();
-  const pc = posts.find((p) => /192\.168\.1\.20:11434/.test(p.url));
-  const ok = !!pc && !!g && /Klark/.test(g.body.systemInstruction.parts[0].text) && g.body.contents[0].role === 'user';
-  console.log(`${ok ? '✅' : '❌'} prova prima il PC, poi Gemini, con la conversazione in ordine`);
+  const ok = !!g && g.body.tools && g.body.tools[0].functionDeclarations && /Klark/.test(g.body.systemInstruction.parts[0].text) && /STRUMENTI/.test(g.body.systemInstruction.parts[0].text);
+  console.log(`${ok ? '✅' : '❌'} l'agente riceve personalità, conversazione e strumenti`);
   if (!ok) fails++;
 }
 {
-  const r = await brain.handle('chi ha vinto il premio nobel per la letteratura quest\'anno');
-  const more = r.more ? await r.more : null;
-  const g = posts.filter((p) => /generativelanguage/.test(p.url)).pop();
-  const ok = /Nobel per la letteratura/.test(r.say) && /prima volta/.test(more || '') && g.body.tools && /gazzetta/.test(JSON.stringify(r));
-  console.log(`${ok ? '✅' : '❌'} domande di attualità: Gemini cerca su Google e mostra la fonte\n     → ${r.say} | poi: ${more}`);
+  posts.length = 0;
+  const r = await brain.handle('chi ha vinto ieri in coppa');
+  const steps = posts.filter((p) => /generativelanguage/.test(p.url));
+  const second = steps[steps.length - 1];
+  const ok = /Juventus ha battuto il Torino/.test(r.say) && /gazzetta/.test(JSON.stringify(r.show)) && steps.some((p) => p.body.tools && p.body.tools[0].google_search) && JSON.stringify(second.body).includes('thoughtSignature');
+  console.log(`${ok ? '✅' : '❌'} "chi ha vinto ieri in coppa": cerca su Google e risponde con il risultato e la fonte\n     → ${r.say}`);
   if (!ok) fails++;
 }
+{
+  calls.length = 0;
+  const r = await brain.handle('scrivi a papà che arrivo tardi stasera dai');
+  const ok = /messaggio|Invio\?/i.test(r.say) || calls.some((c) => c[0] === 'whatsapp');
+  console.log(`${ok ? '✅' : '❌'} l'agente usa le abilità di Klark per agire (messaggi)\n     → ${r.say}`);
+  if (!ok) fails++;
+}
+await t('dammi la ricetta della carbonara', (r) => /guanciale/.test(r.say) && !/\*/.test(r.say), 'crea contenuti (ricetta) e toglie il markdown per la voce');
+await t('metti la sveglia alle 7', 'sveglia', 'comandi sicuri restano istantanei con le regole');
 {
   const r = await brain.handle('fai la schedina della serie a');
   const ok = /schedina/.test(r.say) && r.show && /Gemini/.test(r.show.source || '');
