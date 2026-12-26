@@ -7,7 +7,7 @@ export const DEFAULT_SETTINGS = {
   honorific: 'signore', // come Klark si rivolge all'utente
   userName: '',
   city: '', // città predefinita per il meteo
-  rate: 1.0, // velocità voce
+  rate: 1.15, // velocità voce (un po' più svelta: risposte più fluide)
   pitch: 0.9, // tono voce
   voice: '',
   greetOnWake: true, // "Sì, signore?" quando lo si chiama
@@ -41,6 +41,8 @@ export function createStore(storage) {
   data.aliases = data.aliases || {}; // "papà" -> nome in rubrica
   data.handles = data.handles || {}; // nomi utente Instagram/Messenger
   data.learned = data.learned || []; // frasi imparate: come parla l'utente
+  // voce più svelta per chi aveva ancora la velocità di base
+  if (!data.settings.rateV2) { if (Number(data.settings.rate) === 1) data.settings.rate = 1.15; data.settings.rateV2 = true; }
 
   const listeners = [];
 
