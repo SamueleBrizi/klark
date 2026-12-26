@@ -10,6 +10,13 @@ const TORCH_FOLLOW = /^(?:e\s+)?(?:ora\s+|adesso\s+|ok\s+)?(spegni\w*|accendi\w*
 
 const VOL_RE = /\b(volume|alza(?:mi)? (?:il |l')?(?:volume|audio)|abbassa(?:mi)? (?:il |l')?(?:volume|audio)|piu forte|piu piano|muto|silenzia|togli l'audio|riattiva l'audio|togli il muto)\b/;
 const TORCH_RE = /\b(torcia|flash|lampadina|luce del telefono)\b/;
+// Richieste indirette, stile Iron Man: "serve un po' di luce", "facciamoci sentire", "è troppo forte"
+const LIGHT_ON = /\b(serve (?:un po'? di |della |piu |un filo di )?luce|fa(?:mmi|cci|i)? (?:un po'? di )?luce|(?:c'e|e|qui e) (?:troppo |un po'? |molto )?buio|non (?:ci )?vedo (?:niente|nulla|un tubo|bene)|illumina(?:mi)?(?: qui| un po'?| la stanza)?$|un po'? di luce|un filo di luce|luce per favore|accendi (?:la |una )?luce|dammi (?:un po'? di )?luce)\b/;
+const LIGHT_OFF = /\b(spegni (?:la |quella )?luce|basta (?:con la )?luce|via la luce|togli (?:la )?luce|troppa luce|mi acceca|mi accechi|luce spenta)\b/;
+const LOUD_MAX = /\b(facciamoci sentire|fatti sentire|a palla|a tutto volume|volume a palla|pompa(?:la|lo)?$|pompa (?:la musica|il volume)|spacca(?:mo)? tutto|alza tutto|al massimo la musica)\b/;
+const LOUD_UP = /\b(non (?:ti |lo |la |si )?sent\w* (?:niente|nulla|bene|un tubo)|non ti sento|si sente poco|si sente piano|piu grinta|alza(?:mo)? (?:un po'? )?la musica|non sento niente)\b/;
+const LOUD_DOWN = /\b(troppo forte|mi (?:spacchi|rompi|stai spaccando) (?:i timpani|le orecchie)|abbassa tutto|un po'? di (?:calma|pace)|c'e gente che dorme|stanno dormendo|sta dormendo|fai piano|piu tranquillo|abbassa(?:mo)? (?:un po'? )?la musica|i timpani)\b/;
+
 const MEDIA_RE =
   /^(?:pausa|metti in pausa|ferma la musica|stop musica|stoppa la musica|riprendi(?: la musica)?|continua la musica|fai ripartire la musica|play|prossima(?: canzone| traccia)?|canzone successiva|traccia successiva|salta(?: canzone)?|passa alla prossima|canzone precedente|traccia precedente|torna alla canzone precedente)$/;
 
@@ -38,6 +45,11 @@ export default {
     if (/\bavvisami (?:tra|fra)\b/.test(t)) return { score: 0.9, intent: 'timer', slots: {} };
     if (MEDIA_RE.test(t)) return { score: 0.88, intent: 'media', slots: {} };
     if (TORCH_RE.test(t)) return { score: 0.9, intent: 'torch', slots: {} };
+    if (LIGHT_OFF.test(t)) return { score: 0.9, intent: 'torch', slots: { on: false, implicit: true } };
+    if (LIGHT_ON.test(t)) return { score: 0.9, intent: 'torch', slots: { on: true, implicit: true } };
+    if (LOUD_MAX.test(t)) return { score: 0.9, intent: 'volume', slots: { implicit: 'max' } };
+    if (LOUD_DOWN.test(t)) return { score: 0.9, intent: 'volume', slots: { implicit: 'down' } };
+    if (LOUD_UP.test(t)) return { score: 0.9, intent: 'volume', slots: { implicit: 'up' } };
     if (/\bbatteria\b/.test(t)) return { score: 0.9, intent: 'battery', slots: {} };
     if (VOL_RE.test(t) || /^(?:alza|abbassa)(?:lo|la|mi|melo)?$/.test(t) || /\b(?:aumenta|diminuisci|riduci)\s+(?:il\s+|l')?(?:volume|audio|suono)\b/.test(t)) {
       return { score: 0.88, intent: 'volume', slots: {} };
@@ -74,6 +86,18 @@ export default {
     const t = u.text;
     const unsupported = (r) => r && r.msg === 'unsupported';
 
+    if (m.intent === 'volume' && m.slots.implicit) {
+      const act = m.slots.implicit;
+      const r = act === 'max' ? await dev.volume('max', 0) : await dev.volume('set', act === 'down' ? 25 : 80);
+      if (unsupported(r)) return { say: 'Il volume posso regolarlo solo dall’app Android, {h}.' };
+      const p = r.percent != null ? r.percent : act === 'max' ? 100 : act === 'down' ? 25 : 80;
+      const say = act === 'max'
+        ? api.persona.pick([`Allora facciamoci sentire. Volume al massimo, {h}.`, `Si alza il sipario: volume al massimo.`, `Come desidera: a tutto volume.`])
+        : act === 'up'
+          ? api.persona.pick([`Alzo la voce, {h}: volume al ${p}%.`, `Così dovrebbe sentirci meglio: volume al ${p}%.`])
+          : api.persona.pick([`Abbasso i toni, {h}: volume al ${p}%.`, `Modalità discreta: volume al ${p}%.`, `Ricevuto, più piano: ${p}%.`]);
+      return { say, last: { intent: 'volume', slots: { action: act === 'down' ? 'down' : 'up' } } };
+    }
     if (m.intent === 'volume') {
       let action = m.slots.repeat || null;
       let value = 2;
@@ -96,11 +120,16 @@ export default {
     }
 
     if (m.intent === 'torch') {
-      const on = !/\b(spegn\w*|disattiv\w*|togli\w*|chiud\w*)/.test(t);
+      const on = typeof m.slots.on === 'boolean' ? m.slots.on : !/\b(spegn\w*|disattiv\w*|togli\w*|chiud\w*)/.test(t);
       const r = await dev.torch(on);
       if (unsupported(r)) return { say: 'La torcia la controllo solo dall’app Android, {h}.' };
       if (!r.ok) return { say: 'Non riesco a usare la torcia, {h}.' };
-      return { say: on ? 'Torcia accesa.' : 'Torcia spenta.', last: { intent: 'torch', slots: { on } } };
+      const say = m.slots.implicit
+        ? on
+          ? api.persona.pick(['Luce in arrivo, {h}.', 'Illumino la scena.', 'Ecco un po\' di luce, {h}.', 'Che luce sia.'])
+          : api.persona.pick(['Torno al buio, {h}.', 'Luce spenta.', 'Spengo, come desidera.'])
+        : on ? api.persona.pick(['Torcia accesa.', 'Luce in arrivo, {h}.']) : api.persona.pick(['Torcia spenta.', 'Luce spenta, {h}.']);
+      return { say, last: { intent: 'torch', slots: { on } } };
     }
 
     if (m.intent === 'battery') {

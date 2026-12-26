@@ -52,6 +52,7 @@ const EXT = { python: 'py', py: 'py', javascript: 'js', js: 'js', typescript: 't
 
 const AGENT_RULES = [
   'HAI DEGLI STRUMENTI. Per qualsiasi fatto attuale o che non sai con certezza usa cerca_sul_web e rispondi con i dati trovati (nomi, risultati, date): non dire mai che non puoi saperlo.',
+  "Capisci anche le richieste indirette, come farebbe Jarvis con Tony Stark: \"qui è buio\" → accendi la torcia, \"non sento niente\" → alza il volume, \"mettiamo un po' d'atmosfera\" → metti musica, \"svegliami presto domani\" → chiedi l'ora e metti la sveglia. Agisci con esegui_comando e rispondi con una battuta elegante.",
   "Per agire sul telefono usa esegui_comando. Se mancano dati indispensabili (es. il testo del messaggio), chiedili prima con una domanda breve.",
   'Per pronostici e schedine: cerca prima il calendario della giornata e le notizie (classifica, forma, infortuni), poi dai per ogni partita un segno (1, X, 2, 1X, X2, Gol, Over…) con una breve motivazione. Ricorda che è un pronostico, non una certezza.',
   'Se ti chiedono del codice (script, programmi, pagine web, app, formule Excel, query) scrivilo completo e funzionante con lo strumento mostra_codice. A voce non leggere mai il codice: di\' solo cosa fa e come usarlo, in una o due frasi.',

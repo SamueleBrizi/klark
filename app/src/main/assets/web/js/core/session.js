@@ -60,18 +60,7 @@ export function createSession({ platform, brain, store, hud, sounds, persona }) 
     hud.showUser(text);
     hud.setState('thinking');
     const pending = brain.handle(text, alts || []);
-    const wait = (ms) => new Promise((r) => setTimeout(() => r(true), ms));
-    const slow = await Promise.race([pending.then(() => false), wait(1800)]);
-    if (slow && myTurn === turn) {
-      platform.speak(persona.pick(['Un attimo.', 'Ci penso.', 'Vediamo…', 'Un istante.']), voice());
-      hud.setState('thinking');
-      // se ci mette ancora, lo dico: mai silenzi lunghi
-      const verySlow = await Promise.race([pending.then(() => false), wait(9000)]);
-      if (verySlow && myTurn === turn) {
-        platform.speak(persona.pick(['Ci sto ragionando, ancora un momento.', 'Sto mettendo insieme le idee.', 'Quasi pronto.']), voice());
-        hud.setState('thinking');
-      }
-    }
+    // mentre pensa resta in silenzio: parla solo il reattore (animazione)
     const reply = await pending;
     if (myTurn !== turn) return null; // interrotta nel frattempo: non dico nulla
     await speak(reply.say, reply.show, myTurn);

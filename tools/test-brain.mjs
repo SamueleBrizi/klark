@@ -369,6 +369,19 @@ await t('basta', 'soluzione era', 'indovinello: basta');
   if (!ok) fails++;
 }
 await t('fammi una schedina per la prossima giornata di serie a', /*senza Gemini: regole*/ (r) => /schedina/.test(r.say) && r.show && r.show.list && r.show.list.length > 0, 'schedina: segni per tutta la giornata, lista scritta in chat');
+// stile Iron Man: richieste indirette
+calls.length = 0;
+await t('serve un po\' di luce', (r) => calls.some((c) => c[0] === 'torch' && c[1] === true) && /luce|scena/i.test(r.say), 'implicito: "serve un po\' di luce" accende la torcia');
+calls.length = 0;
+await t('qui è buio', (r) => calls.some((c) => c[0] === 'torch' && c[1] === true), 'implicito: "qui è buio" → torcia');
+calls.length = 0;
+await t('basta luce', (r) => calls.some((c) => c[0] === 'torch' && c[1] === false), 'implicito: "basta luce" → spegne');
+calls.length = 0;
+await t('facciamoci sentire', (r) => calls.some((c) => c[0] === 'volume' && c[1] === 'max') && /sentire|sipario|volume/i.test(r.say), 'implicito: "facciamoci sentire" → volume al massimo');
+calls.length = 0;
+await t('è troppo forte', (r) => calls.some((c) => c[0] === 'volume' && c[1] === 'set' && c[2] === 25), 'implicito: "è troppo forte" → abbassa');
+calls.length = 0;
+await t('dov\'è la pompa di benzina più vicina', (r) => !calls.some((c) => c[0] === 'volume'), '"pompa di benzina" non tocca il volume');
 await t('pensa a un numero', 'da 1 a 100');
 await t('50', 'Più alto|Più basso|Esatto');
 await t('mi arrendo', 'Era');
