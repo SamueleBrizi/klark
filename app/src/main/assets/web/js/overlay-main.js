@@ -16,7 +16,7 @@ const store = createStore();
 const persona = createPersona(store);
 const brain = new Brain({ skills, store, platform, persona });
 const orb = new Orb(document.getElementById('orb'));
-const hud = createOverlayHud({ orb });
+const hud = createOverlayHud({ orb, platform });
 const session = createSession({ platform, brain, store, hud, sounds, persona });
 
 on('wake', () => {

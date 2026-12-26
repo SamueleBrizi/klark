@@ -150,6 +150,33 @@ class KlarkBridge(private val h: BridgeHost) {
     @JavascriptInterface fun whatsapp(number: String, text: String): String = h.device.whatsapp(number, text)
     @JavascriptInterface fun waCall(name: String, video: Boolean): String = h.device.waCall(name, video)
     @JavascriptInterface fun clipboard(text: String): String = h.device.clipboard(text)
+
+    /** Condivide un testo (es. codice) con WhatsApp, email, Drive… */
+    @JavascriptInterface fun share(text: String, title: String): String = try {
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_TEXT, text).putExtra(android.content.Intent.EXTRA_SUBJECT, title)
+        h.context.startActivity(android.content.Intent.createChooser(send, title.ifBlank { "Condividi" }).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        "{\"ok\":true}"
+    } catch (e: Exception) { "{\"ok\":false}" }
+
+    /** Salva un file di testo nella cartella Download del telefono. */
+    @JavascriptInterface fun saveFile(name: String, text: String): String = try {
+        val safe = name.replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank { "klark.txt" }
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, safe)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Klark")
+            }
+            val uri = h.context.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("no uri")
+            h.context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        } else {
+            val dir = java.io.File(h.context.getExternalFilesDir(null), "Klark").apply { mkdirs() }
+            java.io.File(dir, safe).writeText(text)
+        }
+        JSONObject().put("ok", true).put("path", "Download/Klark/$safe").toString()
+    } catch (e: Exception) { JSONObject().put("ok", false).put("error", e.message ?: "").toString() }
     @JavascriptInterface fun armSend(pkgs: String, text: String): String = h.device.armSend(pkgs, text)
     @JavascriptInterface fun autoSendEnabled(): Boolean = KlarkAccess.enabled
     @JavascriptInterface fun findApp(name: String): String = h.device.findApp(name)

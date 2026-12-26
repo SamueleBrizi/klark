@@ -11,6 +11,7 @@ import { agentHandle } from './agent.js';
 
 // Con Gemini collegato, queste abilità rispondono subito con le regole (istantanee, anche offline)
 // quando sono sicure; tutto il resto lo ragiona Gemini.
+const CREATIVE = /\b(script|codice|programm\w*|html|css|javascript|python|kotlin|java|sql|funzione|pagina (?:web|html)|sito web|formula|query|algoritmo|poesia|filastrocca|canzone|racconto|storia su|riassunto|tema su)\b/;
 const INSTANT = { phone: 0.8, channels: 0.8, apps: 0.8, system: 0.8, settings: 0.8, timeinfo: 0.85, math: 0.85, convert: 0.85, lists: 0.8, memory: 0.8, routines: 0.8, fun: 0.8, random: 0.8, weather: 0.85, smalltalk: 0.9 };
 
 const TOPICS = {
@@ -110,8 +111,9 @@ export class Brain {
     }
     if (!reply || !reply.say) reply = { say: this.persona.line('notUnderstood'), expect: true };
     reply.say = this.persona.fill(reply.say);
+    if (reply.code) reply.show = { ...(reply.show || {}), code: reply.code };
     const sh = reply.show;
-    this.store.addLog('klark', reply.say + (sh && Array.isArray(sh.list) && sh.list.length ? '\n\n' + sh.list.join('\n') : ''), sh && sh.source ? { name: sh.source, url: sh.url || '' } : null);
+    this.store.addLog('klark', reply.say + (sh && Array.isArray(sh.list) && sh.list.length ? '\n\n' + sh.list.join('\n') : ''), sh && sh.source ? { name: sh.source, url: sh.url || '' } : null, reply.code);
     this.store.data.ctx = this.ctx.toJSON();
     this.store.save();
     return reply;
@@ -225,7 +227,10 @@ export class Brain {
 
     // 3b) Cervello principale Gemini: ragiona, cerca su Google e usa le abilità di Klark come strumenti
     if (allowAI) {
-      const instant = best && INSTANT[best.sk.id] !== undefined && best.m.score >= INSTANT[best.sk.id];
+      // richieste creative o di codice ("scrivimi uno script", "fammi una poesia") vanno sempre a Gemini,
+      // anche se una regola crede di riconoscerle (es. "scrivi" come messaggio)
+      const creative = CREATIVE.test(u.text) && !/\b(a|al|alla|allo|ai)\s+(?:mamma|papa|papà)\b/.test(u.text) && !/\b(?:messaggio|whatsapp|sms)\b/.test(u.text);
+      const instant = !creative && best && INSTANT[best.sk.id] !== undefined && best.m.score >= INSTANT[best.sk.id];
       if (!instant) {
         const r = await this.agent(u, api);
         if (r) return r;

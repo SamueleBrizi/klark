@@ -103,12 +103,15 @@ const platform = {
       const fr = lastMsg.parts.find((x) => x.functionResponse);
       if (fr) {
         const res = fr.functionResponse.response;
+        if (fr.functionResponse.name === 'mostra_codice') return reply([{ text: 'Ecco lo script, signore: conta le righe del file che gli passa.' }]);
         if (/schedina/i.test(JSON.stringify(b.contents))) return reply([{ text: 'Ecco la schedina, signore: Lecce-Parma 1X, Juventus-Roma 1, Napoli-Lazio Gol. È un pronostico, non una certezza.' }]);
         return reply([{ text: res.risultato ? 'Ecco cosa ho trovato, signore: ' + res.risultato : 'Fatto, signore. ' + (res.esito || '') }]);
       }
       const q = lastMsg.parts[0].text;
       if (/chi ha vinto|nobel|risultat|schedina/.test(q)) return reply([{ functionCall: { name: 'cerca_sul_web', args: { domanda: q } }, thoughtSignature: 'abc' }]);
       if (/scrivi a|manda|messaggio/.test(q)) return reply([{ functionCall: { name: 'esegui_comando', args: { comando: 'manda un messaggio whatsapp a papà' } } }]);
+      if (/script/.test(q)) return reply([{ functionCall: { name: 'mostra_codice', args: { linguaggio: 'python', nome_file: 'conta_righe.py', codice: 'import sys\nprint(len(open(sys.argv[1]).readlines()))' } } }]);
+      if (/pagina html/.test(q)) return reply([{ text: 'Ecco la pagina, signore.\n```html\n<h1>Ciao</h1>\n```\nBasta aprirla nel browser.' }]);
       if (/ricetta/.test(q)) return reply([{ text: '**Carbonara**: guanciale, uova, pecorino e pepe. Niente panna, mi raccomando!' }]);
       return reply([{ text: 'Ah, ironia finissima. Mi ha quasi fregato, signore.' }]);
     }
@@ -427,6 +430,14 @@ await t('sei proprio un genio eh', 'ironia finissima', 'Gemini cervello principa
 }
 await t('dammi la ricetta della carbonara', (r) => /guanciale/.test(r.say) && !/\*/.test(r.say), 'crea contenuti (ricetta) e toglie il markdown per la voce');
 await t('metti la sveglia alle 7', 'sveglia', 'comandi sicuri restano istantanei con le regole');
+await t('scrivimi uno script python che conta le righe di un file', (r) => r.code && /readlines/.test(r.code.text) && r.code.name === 'conta_righe.py' && !/import/.test(r.say) && /script/.test(r.say), 'codice: scritto completo a parte, a voce solo cosa fa');
+await t('fammi una pagina html di prova', (r) => r.code && r.code.lang === 'html' && /<h1>/.test(r.code.text) && !/```|<h1>/.test(r.say), 'codice nel testo (```): tolto dalla voce e mostrato a parte');
+{
+  const e = store.data.log.filter((x) => x.role === 'klark').pop();
+  const ok = e && e.code && /<h1>/.test(e.code.text);
+  console.log(`${ok ? '✅' : '❌'} il codice resta salvato nel REGISTRO`);
+  if (!ok) fails++;
+}
 {
   const r = await brain.handle('fai la schedina della serie a');
   const ok = /schedina/.test(r.say) && /Juventus-Roma 1/.test(r.say);

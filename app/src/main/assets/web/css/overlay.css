@@ -36,3 +36,9 @@ body[data-state='error'] { --accent: var(--red); }
 
 #klark-text { white-space: pre-line; }
 #klark-text.has-list { display: block; -webkit-line-clamp: unset; max-height: 118px; overflow-y: auto; font-size: 14px; }
+
+#ov-code .code-box.compact { margin-top: 6px; border: 1px solid rgba(47,217,255,.3); border-left: 2px solid #2fd9ff; display: flex; align-items: center; justify-content: space-between; }
+#ov-code .code-head { padding: 4px 8px; font: 600 9px/1.3 monospace; letter-spacing: 1.5px; color: #2fd9ff; display: flex; gap: 6px; }
+#ov-code .code-name { color: #6d93a3; font-weight: 400; }
+#ov-code .code-btns { padding: 4px; }
+#ov-code .code-btn { padding: 6px 12px; background: transparent; border: 1px solid rgba(47,217,255,.4); color: #2fd9ff; font: 600 9px/1 monospace; letter-spacing: 2px; }

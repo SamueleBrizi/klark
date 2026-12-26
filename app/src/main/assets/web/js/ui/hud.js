@@ -1,3 +1,4 @@
+import { codeBoxHtml, bindCodeButtons } from './code-box.js';
 // Aggiorna l'interfaccia: stato, trascrizione, chip di sistema, orologio, registro, notifiche.
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +11,8 @@ const LABELS = {
   error: ['ATTENZIONE', ''],
 };
 
-export function createHud({ store, orb }) {
+export function createHud({ store, orb, platform }) {
+  let currentCode = null;
   const userEl = $('user-text');
   const klarkEl = $('klark-text');
   const sourceEl = $('source');
@@ -44,6 +46,15 @@ export function createHud({ store, orb }) {
     fresh(klarkEl);
     sourceEl.textContent = show && show.source ? '↳ FONTE · ' + show.source + (show.url ? '  ↗' : '') : '';
     sourceEl.dataset.url = (show && show.url) || '';
+    // codice scritto da Klark: riquadro completo sotto la risposta
+    let box = $('klark-code');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'klark-code';
+      klarkEl.insertAdjacentElement('afterend', box);
+    }
+    currentCode = show && show.code ? show.code : null;
+    box.innerHTML = currentCode ? codeBoxHtml(currentCode, 'cur') : '';
   }
 
   function chip(id, cls, label) {
@@ -119,7 +130,7 @@ export function createHud({ store, orb }) {
     if (logTab === 'log') {
       const items = store.data.log.slice(-200).reverse();
       body.innerHTML = items.length
-        ? items.map((e) => `<div class="log-item ${e.role}"><span class="who">${e.role === 'user' ? 'TU' : 'KLARK'}</span><span class="txt">${esc(e.text)}${e.src ? `<a class="src" data-url="${esc(e.src.url)}">↳ FONTE · ${esc(e.src.name)}${e.src.url ? ' ↗' : ''}</a>` : ''}<span class="ts">${when(e.ts)}</span></span></div>`).join('')
+        ? items.map((e) => `<div class="log-item ${e.role}"><span class="who">${e.role === 'user' ? 'TU' : 'KLARK'}</span><span class="txt">${esc(e.text)}${e.code ? codeBoxHtml(e.code, 'log:' + e.ts) : ''}${e.src ? `<a class="src" data-url="${esc(e.src.url)}">↳ FONTE · ${esc(e.src.name)}${e.src.url ? ' ↗' : ''}</a>` : ''}<span class="ts">${when(e.ts)}</span></span></div>`).join('')
         : '<p class="empty">Nessuna conversazione ancora.<br>Dica «Klark» per iniziare.</p>';
     } else {
       const notes = store.data.notes.slice().reverse();
@@ -141,6 +152,11 @@ export function createHud({ store, orb }) {
   store.onChange((k) => {
     if ((k === 'log' || k === 'notes') && $('panel-log').classList.contains('open')) renderLog();
   });
+
+  if (platform) {
+    const getCode = (k) => (k === 'cur' ? currentCode : ((store.data.log.find((e) => 'log:' + e.ts === k) || {}).code || null));
+    bindCodeButtons(document.body, getCode, platform, (msg) => toast(msg, 3000));
+  }
 
   return { setState, showUser, showKlark, setNet, setWake, setBattery, toast, openPanel, closePanels, renderLog };
 }

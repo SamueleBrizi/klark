@@ -25,7 +25,16 @@ window.KlarkNative = new Proxy({}, { get(_, name) {
     getWakeWords: () => '["klark"]', setWakeWords: () => {}, getWakeSensitivity: () => false, setWakeSensitivity: () => {},
     calibrateStart: () => {}, calibrateStop: () => {},
     permissions: () => J({ mic: true, phone: true, sms: true, contacts: true, notifications: true, overlay: true, battery: true, autosend: false }),
-    requestPermissions: () => {}, openSettings: () => {}, isOnline: () => false,
+    requestPermissions: () => {}, openSettings: () => {}, isOnline: () => !!window.__online,
+    clipboard: (t) => { __log.push('clipboard:' + t.slice(0, 20)); return ok; },
+    httpPost: (url, body, headers, t, id) => {
+      const b = JSON.parse(body);
+      const last = b.contents[b.contents.length - 1];
+      const fr = last.parts.find((x) => x.functionResponse);
+      const parts = fr ? [{ text: 'Ecco lo script, signore: conta le righe di un file.' }]
+        : [{ functionCall: { name: 'mostra_codice', args: { linguaggio: 'python', nome_file: 'conta.py', codice: 'import sys\nprint(len(open(sys.argv[1]).readlines()))' } } }];
+      setTimeout(() => Klark.native.onHttp(id, J({ ok: true, status: 200, body: J({ candidates: [{ content: { role: 'model', parts } }] }) })), 50);
+    },
     http: (url, id) => setTimeout(() => Klark.native.onHttp(id, J({ ok: false, status: 0, body: '' })), 10),
     battery: () => J({ ok: true, level: 80, charging: false }),
     alarmList: () => J({ ok: true, list: [] }),
@@ -127,6 +136,28 @@ async def main():
             errs, log, n = await run_page(p, 'index.html', settings_steps)
             ok = not errs and n > 500
             print(('✅' if ok else '❌'), 'Pannello SISTEMA (permessi, IA, diagnostica)', '| errori:', errs[:3]); fails += not ok
+
+            # 7) Codice da Gemini: riquadro completo nell'app, voce senza codice, COPIA funziona, salvato nel REGISTRO
+            async def code_steps(pg):
+                await pg.evaluate("localStorage.setItem('klark.v1', JSON.stringify({settings: {geminiKey: 'AQ.test', firstRunDone: true}}))")
+                await pg.reload()
+                await pg.wait_for_timeout(800)
+                await pg.evaluate("document.querySelectorAll('.panel.open').forEach((x) => x.classList.remove('open'))")
+                await pg.evaluate("window.__online = true; window.__heard = ['scrivimi uno script python che conta le righe di un file', '__silence']")
+                await pg.evaluate('Klark.native.onWake(false)')
+                await pg.wait_for_timeout(2500)
+                has = await pg.evaluate("!!document.querySelector('#klark-code .code-pre') && document.querySelector('#klark-code .code-pre').textContent.includes('readlines')")
+                await pg.click('#klark-code [data-code-act=copy]')
+                await pg.wait_for_timeout(200)
+                await pg.screenshot(path='/tmp/ui-code.png')
+                await pg.click('#btn-log')
+                await pg.wait_for_timeout(400)
+                inlog = await pg.evaluate("!!document.querySelector('#log-body .code-box')")
+                return has, inlog
+            errs, log, (has, inlog) = await run_page(p, 'index.html', code_steps)
+            ok = not errs and has and inlog and any(l.startswith('clipboard:import sys') for l in log) and not any('import sys' in l for l in log if l.startswith('speak:'))
+            print(('✅' if ok else '❌'), 'Codice: riquadro completo + COPIA + REGISTRO, a voce solo la spiegazione', '| errori:', errs[:3]); fails += not ok
+
     finally:
         srv.terminate()
     print('\nTutte le prove interfaccia superate' if not fails else f'\n{fails} prove interfaccia fallite')

@@ -205,3 +205,18 @@ body[data-state='speaking'] .mic { background: radial-gradient(circle at 50% 35%
 
 /* liste (schedine, partite) sotto la risposta */
 #klark-text, .log-item .txt { white-space: pre-line; }
+
+/* riquadro del codice */
+.code-box { margin-top: 12px; border: 1px solid var(--line); background: #010409; border-left: 2px solid var(--cyan); }
+.code-head { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; font: 600 10px/1.4 var(--mono); letter-spacing: 2px; color: var(--cyan); border-bottom: 1px solid var(--line); }
+.code-name { color: var(--muted); letter-spacing: 0.5px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-pre { margin: 0; padding: 10px; max-height: 280px; overflow: auto; font: 12px/1.5 var(--mono); color: var(--cyan-hi); white-space: pre; -webkit-overflow-scrolling: touch; }
+.code-btns { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.code-btn { flex: 1; min-width: 80px; padding: 8px 6px; background: transparent; border: 1px solid var(--cyan-dim); color: var(--cyan); font: 600 10px/1 var(--mono); letter-spacing: 2px; }
+.code-btn:active { background: var(--cyan-faint); }
+.log-item .code-box { white-space: normal; }
+#klark-code { grid-column: 1 / -1; min-width: 0; }
+#klark-code:empty { display: none; }
+.transcript:has(.code-box) { max-height: 50dvh; }
+.code-box { min-width: 0; max-width: 100%; }
+.log-item .txt { min-width: 0; }

@@ -144,6 +144,8 @@ function nativePlatform(N) {
       findApp: async (n) => J(N.findApp(n)),
       waCall: async (n, video) => J(N.waCall(n, !!video)),
       clipboard: async (t) => J(N.clipboard(t)),
+      share: N.share ? async (t, title) => J(N.share(t, title || '')) : null,
+      saveFile: N.saveFile ? async (name, t) => J(N.saveFile(name, t)) : null,
       armSend: async (pkgs, t) => J(N.armSend(pkgs, t || '')),
       launchApp: async (p) => J(N.launchApp(p)),
       openUri: async (u) => J(N.openUri(u)),
@@ -346,6 +348,16 @@ function browserPlatform() {
       findApp: unsupported,
       waCall: unsupported,
       clipboard: async (t) => { try { await navigator.clipboard.writeText(t); return { ok: true }; } catch (e) { return { ok: false }; } },
+      share: typeof navigator !== 'undefined' && navigator.share ? async (t, title) => { try { await navigator.share({ text: t, title }); return { ok: true }; } catch (e) { return { ok: false }; } } : null,
+      saveFile: async (name, t) => {
+        try {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain' }));
+          a.download = name;
+          a.click();
+          return { ok: true, path: name };
+        } catch (e) { return { ok: false }; }
+      },
       armSend: unsupported,
       launchApp: unsupported,
       openUri: async (u) => {

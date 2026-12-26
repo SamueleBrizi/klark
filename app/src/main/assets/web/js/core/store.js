@@ -82,9 +82,10 @@ export function createStore(storage) {
     onChange(f) {
       listeners.push(f);
     },
-    addLog(role, text, src) {
+    addLog(role, text, src, code) {
       const entry = { role, text, ts: Date.now() };
       if (src) entry.src = src;
+      if (code && code.text) entry.code = { lang: code.lang || '', name: code.name || '', text: String(code.text).slice(0, 60000) };
       data.log.push(entry);
       if (data.log.length > MAX_LOG) data.log.splice(0, data.log.length - MAX_LOG);
       store.save();

@@ -31,7 +31,7 @@ import kotlin.concurrent.thread
  * Così i telefoni con l'app vecchia non ricevono file web che usano funzioni native che non hanno.
  */
 object KlarkUpdate {
-    const val NATIVE_API = 21
+    const val NATIVE_API = 22
     private const val BASE = "https://github.com/SamueleBrizi/klark/releases/latest/download/"
     private const val PREFS = "klark_update"
     private const val CHECK_EVERY = 3 * 3600_000L
