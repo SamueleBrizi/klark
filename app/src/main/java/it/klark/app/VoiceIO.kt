@@ -69,6 +69,11 @@ class VoiceIO(private val ctx: Context, private val js: (String) -> Unit) : Reco
     // ---------- Sintesi vocale ----------
 
     fun speak(text: String, id: String, rate: Float, pitch: Float) {
+        // voce neurale scelta nelle impostazioni: parla lei (offline, naturale)
+        val q = JSONObject.quote(id)
+        if (KlarkVoice.speak(ctx, text, rate,
+                onStart = { main.post { js("Klark.native.onSpeakStart($q)") } },
+                onDone = { main.post { js("Klark.native.onSpeakDone($q)") } })) return
         val t = tts
         if (t == null || !ttsReady) {
             queued = arrayOf<Any>(text, id, rate, pitch)
@@ -86,6 +91,7 @@ class VoiceIO(private val ctx: Context, private val js: (String) -> Unit) : Reco
     }
 
     fun stopSpeaking() {
+        KlarkVoice.stop()
         try { tts?.stop() } catch (e: Exception) { }
     }
 

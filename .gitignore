@@ -6,3 +6,4 @@ local.properties
 .idea/
 app/src/main/assets/model-it/
 node_modules/
+app/libs/*.aar

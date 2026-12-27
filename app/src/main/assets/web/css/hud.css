@@ -220,3 +220,4 @@ body[data-state='speaking'] .mic { background: radial-gradient(circle at 50% 35%
 .transcript:has(.code-box) { max-height: 50dvh; }
 .code-box { min-width: 0; max-width: 100%; }
 .log-item .txt { min-width: 0; }
+.btn-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }

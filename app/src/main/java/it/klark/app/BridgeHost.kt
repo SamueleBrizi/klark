@@ -18,4 +18,6 @@ interface BridgeHost {
     fun goBackground()
     fun keepScreenOn(on: Boolean)
     fun requestPermissions()
+    /** Apre la scelta di un file zip (voce personale). Solo l'app aperta può farlo. */
+    fun pickVoiceZip(): Boolean = false
 }

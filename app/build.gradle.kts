@@ -62,4 +62,8 @@ dependencies {
     implementation("com.alphacephei:vosk-android:0.3.47@aar")
     // Cervello IA sul telefono (modello scaricato a parte, facoltativo)
     implementation("com.google.mediapipe:tasks-genai:0.10.24")
+    // Voci neurali offline (Piper/VITS): libreria sherpa-onnx scaricata dalla CI in app/libs
+    implementation(files("libs/sherpa-onnx.aar"))
+    // per installare le voci scaricate (.tar.bz2)
+    implementation("org.apache.commons:commons-compress:1.26.2")
 }

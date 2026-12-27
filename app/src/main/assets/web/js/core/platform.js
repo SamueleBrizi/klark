@@ -75,6 +75,7 @@ g.Klark.native = {
   onAiPartial: (id, text) => { const f = aiPartials.get(id); if (f) f(text); },
   onBarge: (kind) => emit('barge', kind || 'wake'),
   onUpdate: (r) => emit('update', r),
+  onVoiceImport: (json) => emit('voiceImport', J(json) || {}),
   onPermissions: (j) => emit('permissions', J(j)),
   onVisibility: (v) => emit('visibility', v),
   onBack: () => emit('back'),
@@ -115,6 +116,13 @@ function nativePlatform(N) {
       N.http(url, id);
       return withTimeout(p, 15000, { ok: false, status: 0, body: '' });
     },
+    neural: N.neuralStatus ? {
+      status: () => J(N.neuralStatus()),
+      download: (id) => N.neuralDownload(id),
+      select: (id) => N.neuralSelect(id),
+      remove: (id) => N.neuralDelete(id),
+      importZip: () => N.neuralImport(),
+    } : null,
     update: {
       status: () => (N.updateStatus ? J(N.updateStatus()) : null),
       check() {

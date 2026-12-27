@@ -31,6 +31,13 @@ class KlarkBridge(private val h: BridgeHost) {
     @JavascriptInterface fun speak(text: String, id: String, rate: Double, pitch: Double) =
         ui { h.voice.speak(text, id, rate.toFloat(), pitch.toFloat()) }
     @JavascriptInterface fun stopSpeaking() = ui { h.voice.stopSpeaking() }
+
+    // ---- Voci neurali (offline) ----
+    @JavascriptInterface fun neuralStatus(): String = KlarkVoice.status(h.context)
+    @JavascriptInterface fun neuralDownload(id: String): String = KlarkVoice.download(h.context, id)
+    @JavascriptInterface fun neuralSelect(id: String) = KlarkVoice.select(h.context, id)
+    @JavascriptInterface fun neuralDelete(id: String) = KlarkVoice.delete(h.context, id)
+    @JavascriptInterface fun neuralImport(): Boolean { var ok = false; val l = java.util.concurrent.CountDownLatch(1); ui { ok = h.pickVoiceZip(); l.countDown() }; l.await(2, java.util.concurrent.TimeUnit.SECONDS); return ok }
     @JavascriptInterface fun listVoices(): String = h.voice.listVoices()
     @JavascriptInterface fun setVoice(name: String) {
         h.voice.voiceName = name.ifBlank { null }

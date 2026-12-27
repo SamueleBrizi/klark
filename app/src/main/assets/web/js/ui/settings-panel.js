@@ -93,6 +93,65 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
     </section>`;
   }
 
+  // Voci neurali: naturali, offline, gratis e senza limiti (anche "la mia voce" dal laboratorio)
+  function neuralSection() {
+    const n = P.neural && P.neural.status();
+    if (!n) return '';
+    const pr = n.progress || {};
+    const rows = n.voices.map((v) => {
+      const busy = pr.id === v.id && (pr.state === 'downloading' || pr.state === 'installing');
+      const inUse = n.selected === v.id;
+      let btns;
+      if (busy) btns = `<span class="btn done">${pr.state === 'downloading' ? 'SCARICO…' : 'INSTALLO…'}</span>`;
+      else if (v.installed) btns = `${inUse ? '<span class="btn done">IN USO</span>' : `<button class="btn solid" data-nv-use="${v.id}">USA</button>`}<button class="btn danger" data-nv-del="${v.id}">✕</button>`;
+      else if (v.custom) btns = `<button class="btn solid" id="nv-import">IMPORTA</button>`;
+      else btns = `<button class="btn" data-nv-dl="${v.id}">SCARICA</button>`;
+      const sub = v.custom ? escA(v.desc) : `${escA(v.desc)} · ${v.size} MB`;
+      return row(escA(v.name), sub + (pr.id === v.id && pr.state === 'error' ? ' · installazione non riuscita, riprovi' : ''), `<div class="btn-row">${btns}</div>`);
+    }).join('');
+    return `<section class="sec"><h3>VOCE NEURALE</h3>
+      <div class="note-box">Voci molto più naturali di quella di Google: funzionano senza internet, gratis e senza limiti. Con "La mia voce" Klark parla con la voce creata nel laboratorio da un suo file audio.</div>
+      ${row('Voce di Google', 'Quella classica del telefono', n.selected ? '<button class="btn" data-nv-use="">USA</button>' : '<span class="btn done">IN USO</span>')}
+      ${rows}
+      ${n.voices.some((v) => v.custom && v.installed) ? row('Sostituisci la mia voce', 'Importa un altro zip dal laboratorio', '<button class="btn" id="nv-import">IMPORTA</button>') : ''}
+      <div class="note-box" id="nv-res" style="display:none"></div>
+    </section>`;
+  }
+
+  function bindNeural() {
+    if (!P.neural) return;
+    const msg = (t) => { const el = body.querySelector('#nv-res'); if (el) { el.style.display = ''; el.textContent = t; } };
+    body.querySelectorAll('[data-nv-dl]').forEach((b) => b.addEventListener('click', () => { P.neural.download(b.dataset.nvDl); render(); pollNeural(); }));
+    body.querySelectorAll('[data-nv-use]').forEach((b) => b.addEventListener('click', () => {
+      P.neural.select(b.dataset.nvUse);
+      render();
+      setTimeout(() => P.speak(`Eccomi, ${s.honorific || 'signore'}. Le piace questa voce?`, { rate: s.rate, pitch: s.pitch }), 900);
+    }));
+    body.querySelectorAll('[data-nv-del]').forEach((b) => b.addEventListener('click', () => { P.neural.remove(b.dataset.nvDel); render(); }));
+    body.querySelectorAll('#nv-import').forEach((b) => b.addEventListener('click', () => {
+      if (!P.neural.importZip()) msg('Non riesco ad aprire la scelta dei file: apra Klark a schermo intero e riprovi.');
+    }));
+  }
+
+  let neuralTimer = null;
+  function pollNeural() {
+    clearInterval(neuralTimer);
+    neuralTimer = setInterval(() => {
+      const n = P.neural && P.neural.status();
+      const st = n && n.progress && n.progress.state;
+      if (!st || st === 'done' || st === 'error') { clearInterval(neuralTimer); if (document.getElementById('panel-settings').classList.contains('open')) render(); }
+    }, 1500);
+  }
+
+  on('voiceImport', (r) => {
+    const el = body.querySelector('#nv-res');
+    if (r.ok === null) { if (el) { el.style.display = ''; el.textContent = 'Importo la voce…'; } return; }
+    render();
+    const el2 = body.querySelector('#nv-res');
+    if (el2) { el2.style.display = ''; el2.textContent = r.ok ? 'Voce importata e attivata!' : 'Importazione non riuscita: ' + (r.error || 'errore'); }
+    if (r.ok) setTimeout(() => P.speak(`Eccomi, ${s.honorific || 'signore'}. Da ora parlo con questa voce.`, { rate: s.rate, pitch: s.pitch }), 1200);
+  });
+
   function diagSection() {
     const d = P.diagnostics() || {};
     const esc = (x) => String(x || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -155,6 +214,8 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
         ${row('Risponde «Sì, signore?»', 'Quando lo chiama per nome', sw('greetOnWake', s.greetOnWake))}
         ${row('Conversazione continua', 'Dopo ogni risposta resta in ascolto per un seguito', sw('continuous', s.continuous))}
       </section>
+
+      ${P.isNative ? safe(neuralSection, 'VOCE NEURALE') : ''}
 
       <section class="sec"><h3>MESSAGGI E MUSICA</h3>
         ${row('Messaggi con', '', `<select data-key="msgChannel"><option value="sms" ${s.msgChannel === 'sms' ? 'selected' : ''}>SMS (invio diretto)</option><option value="whatsapp" ${s.msgChannel === 'whatsapp' ? 'selected' : ''}>WhatsApp</option></select>`)}
@@ -220,6 +281,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
 
   function bind() {
     bindBrain();
+    bindNeural();
     bindUpdate();
     body.querySelectorAll('[data-key]').forEach((el) => {
       const key = el.dataset.key;

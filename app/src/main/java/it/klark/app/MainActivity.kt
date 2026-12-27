@@ -21,6 +21,8 @@ import org.json.JSONObject
  * Schermata di Klark: ospita l'interfaccia HUD (HTML/JS in assets/web) e collega
  * il "cervello" JavaScript alle funzioni native (voce, telefono, ascolto continuo).
  */
+private const val REQ_VOICE_ZIP = 4711
+
 class MainActivity : Activity(), BridgeHost {
 
     lateinit var web: WebView
@@ -127,6 +129,30 @@ class MainActivity : Activity(), BridgeHost {
     override fun keepScreenOn(on: Boolean) {
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    override fun pickVoiceZip(): Boolean {
+        return try {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, REQ_VOICE_ZIP)
+            true
+        } catch (e: Exception) { false }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_VOICE_ZIP) return
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) { js("Klark.native.onVoiceImport('{\"ok\":false,\"error\":\"annullato\"}')"); return }
+        js("Klark.native.onVoiceImport('{\"ok\":null}')")
+        kotlin.concurrent.thread {
+            val r = KlarkVoice.importZip(this, uri)
+            runOnUiThread { js("Klark.native.onVoiceImport(" + org.json.JSONObject.quote(r) + ")") }
+        }
     }
 
     override fun requestPermissions() {

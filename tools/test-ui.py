@@ -26,6 +26,8 @@ window.KlarkNative = new Proxy({}, { get(_, name) {
     calibrateStart: () => {}, calibrateStop: () => {},
     permissions: () => J({ mic: true, phone: true, sms: true, contacts: true, notifications: true, overlay: true, battery: true, autosend: false }),
     requestPermissions: () => {}, openSettings: () => {}, isOnline: () => !!window.__online,
+    neuralStatus: () => J({ selected: 'riccardo', progress: {}, voices: [{ id: 'riccardo', name: 'Riccardo', desc: 'Voce maschile italiana', size: 26, installed: true }, { id: 'paola', name: 'Paola', desc: 'Voce femminile italiana', size: 67, installed: false }, { id: 'mia', name: 'La mia voce', desc: 'Creata con il laboratorio', installed: false, custom: true }] }),
+    neuralSelect: (id) => __log.push('neural:' + id), neuralDownload: (id) => 'downloading', neuralDelete: () => {}, neuralImport: () => true,
     clipboard: (t) => { __log.push('clipboard:' + t.slice(0, 20)); return ok; },
     httpPost: (url, body, headers, t, id) => {
       const b = JSON.parse(body);

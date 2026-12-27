@@ -45,6 +45,12 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Scarica la libreria delle voci neurali (sherpa-onnx, gratuita)
+        run: |
+          mkdir -p app/libs
+          curl -L --retry 3 -o app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar
+          ls -la app/libs
+
       - name: Scarica il modello vocale italiano offline (Vosk, gratuito)
         run: |
           mkdir -p app/src/main/assets
