@@ -19,7 +19,7 @@ export default {
     if ((m = t.match(/^(?:io )?(?:abito|vivo|sto) (?:a|ad|in) (.+)$|^la mia citta e (.+)$|^imposta (?:la )?citta (?:a |su )?(.+)$/))) {
       return { score: 0.9, intent: 'city', slots: { city: (m[1] || m[2] || m[3]).trim() } };
     }
-    if (/\bparla (?:piu )?(?:veloce|velocemente|in fretta)\b|\bpiu veloce\b/.test(t)) return { score: 0.85, intent: 'rate', slots: { d: 0.15 } };
+    if (/\bparla (?:piu )?(?:veloce|velocemente|in fretta)\b|\bpiu veloce\b/.test(t)) return { score: 0.85, intent: 'rate', slots: { d: 0.2 } };
     if (/\bparla (?:piu )?(?:lento|lentamente|piano|adagio)\b|\bpiu lento\b/.test(t)) return { score: 0.85, intent: 'rate', slots: { d: -0.15 } };
     if (/\bparla normale\b|\bvelocita normale\b/.test(t)) return { score: 0.85, intent: 'rate', slots: { reset: true } };
     if (/\bvoce piu (?:grave|profonda|bassa)\b/.test(t)) return { score: 0.85, intent: 'pitch', slots: { d: -0.1 } };
@@ -53,7 +53,7 @@ export default {
         return { say: `Bene, userò ${city} come città predefinita per il meteo.` };
       }
       case 'rate': {
-        const v = m.slots.reset ? 1 : clamp(s.settings.rate + m.slots.d, 0.6, 1.8);
+        const v = m.slots.reset ? 1.45 : clamp(s.settings.rate + m.slots.d, 0.6, 2.2);
         s.set('rate', v);
         return { say: m.slots.reset ? 'Velocità normale.' : m.slots.d > 0 ? 'Accelero un po’. Va meglio così?' : 'Rallento un po’. Va meglio così?' };
       }

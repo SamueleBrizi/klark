@@ -213,7 +213,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
 
       <section class="sec"><h3>VOCE</h3>
         ${row('Voce', 'Le voci maschili hanno spesso it-x-itc o itd nel nome', `<select data-key="voice">${voiceOptions()}</select>`)}
-        ${row('Velocità', '', `<input type="range" min="0.6" max="1.8" step="0.05" data-key="rate" value="${s.rate}">`)}
+        ${row('Velocità', '', `<input type="range" min="0.6" max="2.2" step="0.05" data-key="rate" value="${s.rate}">`)}
         ${row('Tono', '', `<input type="range" min="0.5" max="1.6" step="0.05" data-key="pitch" value="${s.pitch}">`)}
         ${row('Prova voce', '', `<button class="btn" id="voice-test">ASCOLTA</button>`)}
         ${row('Risponde «Sì, signore?»', 'Quando lo chiama per nome', sw('greetOnWake', s.greetOnWake))}
