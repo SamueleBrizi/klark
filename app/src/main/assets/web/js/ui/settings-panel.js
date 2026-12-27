@@ -104,13 +104,13 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
       let btns;
       if (busy) btns = `<span class="btn done">${pr.state === 'downloading' ? 'SCARICO…' : 'INSTALLO…'}</span>`;
       else if (v.installed) btns = `${inUse ? '<span class="btn done">IN USO</span>' : `<button class="btn solid" data-nv-use="${v.id}">USA</button>`}<button class="btn danger" data-nv-del="${v.id}">✕</button>`;
-      else if (v.custom) btns = `<button class="btn solid" id="nv-import">IMPORTA</button>`;
+      else if (v.custom) btns = `<button class="btn" id="nv-lab">CREA</button><button class="btn solid" id="nv-import">IMPORTA</button>`;
       else btns = `<button class="btn" data-nv-dl="${v.id}">SCARICA</button>`;
       const sub = v.custom ? escA(v.desc) : `${escA(v.desc)} · ${v.size} MB`;
       return row(escA(v.name), sub + (pr.id === v.id && pr.state === 'error' ? ' · installazione non riuscita, riprovi' : ''), `<div class="btn-row">${btns}</div>`);
     }).join('');
     return `<section class="sec"><h3>VOCE NEURALE</h3>
-      <div class="note-box">Voci molto più naturali di quella di Google: funzionano senza internet, gratis e senza limiti. Con "La mia voce" Klark parla con la voce creata nel laboratorio da un suo file audio.</div>
+      <div class="note-box">Voci molto più naturali di quella di Google: funzionano senza internet, gratis e senza limiti. Con "La mia voce" Klark parla con una voce creata da un file audio: tocchi CREA per aprire il laboratorio, poi IMPORTA per caricare il file che ottiene.</div>
       ${row('Voce di Google', 'Quella classica del telefono', n.selected ? '<button class="btn" data-nv-use="">USA</button>' : '<span class="btn done">IN USO</span>')}
       ${rows}
       ${n.voices.some((v) => v.custom && v.installed) ? row('Sostituisci la mia voce', 'Importa un altro zip dal laboratorio', '<button class="btn" id="nv-import">IMPORTA</button>') : ''}
@@ -128,6 +128,11 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
       setTimeout(() => P.speak(`Eccomi, ${s.honorific || 'signore'}. Le piace questa voce?`, { rate: s.rate, pitch: s.pitch }), 900);
     }));
     body.querySelectorAll('[data-nv-del]').forEach((b) => b.addEventListener('click', () => { P.neural.remove(b.dataset.nvDel); render(); }));
+    const lab = body.querySelector('#nv-lab');
+    if (lab) lab.addEventListener('click', () => {
+      const url = 'https://colab.research.google.com/github/SamueleBrizi/klark/blob/main/colab/klark_voce.ipynb';
+      if (P.device && P.device.openUri) P.device.openUri(url); else window.open(url);
+    });
     body.querySelectorAll('#nv-import').forEach((b) => b.addEventListener('click', () => {
       if (!P.neural.importZip()) msg('Non riesco ad aprire la scelta dei file: apra Klark a schermo intero e riprovi.');
     }));
