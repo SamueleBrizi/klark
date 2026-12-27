@@ -7,14 +7,15 @@ export const DEFAULT_SETTINGS = {
   honorific: 'signore', // come Klark si rivolge all'utente
   userName: '',
   city: '', // città predefinita per il meteo
-  rate: 1.15, // velocità voce (un po' più svelta: risposte più fluide)
+  rate: 1.3, // velocità voce: svelta, come un assistente vero
   pitch: 0.9, // tono voce
   voice: '',
   greetOnWake: true, // "Sì, signore?" quando lo si chiama
   continuous: true, // dopo una risposta resta in ascolto per un seguito
   confirmMessages: true, // chiede "Invio?" prima di mandare un messaggio
   msgChannel: 'sms', // sms | whatsapp
-  musicService: 'youtube', // youtube | spotify | ytmusic
+  musicService: 'youtube', // youtube | ytmusic | spotify | amazon | deezer | soundcloud | apple | app
+  musicAppName: '', // nome dell'app scelta quando musicService = 'app' (es. Lyra)
   wakeEnabled: true,
   firstRunDone: false,
 };
@@ -43,6 +44,8 @@ export function createStore(storage) {
   data.learned = data.learned || []; // frasi imparate: come parla l'utente
   // voce più svelta per chi aveva ancora la velocità di base
   if (!data.settings.rateV2) { if (Number(data.settings.rate) === 1) data.settings.rate = 1.15; data.settings.rateV2 = true; }
+  // ancora più svelta: chi era sulla velocità di base (o più lenta) passa a 1.3
+  if (!data.settings.rateV3) { if (Number(data.settings.rate) <= 1.15) data.settings.rate = 1.3; data.settings.rateV3 = true; }
 
   const listeners = [];
 

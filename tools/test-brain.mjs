@@ -382,6 +382,9 @@ calls.length = 0;
 await t('è troppo forte', (r) => calls.some((c) => c[0] === 'volume' && c[1] === 'set' && c[2] === 25), 'implicito: "è troppo forte" → abbassa');
 calls.length = 0;
 await t('dov\'è la pompa di benzina più vicina', (r) => !calls.some((c) => c[0] === 'volume'), '"pompa di benzina" non tocca il volume');
+// musica: altre app
+await t('metti vasco rossi su deezer', (r) => /Vasco Rossi/.test(r.say), 'musica su Deezer');
+await t('metti un po\' di musica su lyra', (r) => /Lyra|lyra/.test(r.say), 'musica con un\'app qualsiasi (Lyra)');
 await t('pensa a un numero', 'da 1 a 100');
 await t('50', 'Più alto|Più basso|Esatto');
 await t('mi arrendo', 'Era');

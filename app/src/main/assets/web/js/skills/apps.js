@@ -23,10 +23,25 @@ function appName(s) {
   return ALIAS[n] || n;
 }
 
+// Servizi musicali conosciuti: come cercare un brano in ognuno
+const MUSIC_SERVICES = {
+  spotify: { name: 'Spotify', re: /\bsu spotify\b/ },
+  ytmusic: { name: 'YouTube Music', re: /\bsu youtube music\b/ },
+  youtube: { name: 'YouTube', re: /\bsu youtube\b/ },
+  amazon: { name: 'Amazon Music', re: /\bsu amazon(?: music)?\b/ },
+  deezer: { name: 'Deezer', re: /\bsu deezer\b/ },
+  soundcloud: { name: 'SoundCloud', re: /\bsu soundcloud\b/ },
+  apple: { name: 'Apple Music', re: /\bsu apple music\b/ },
+};
+
 function musicUri(q, service) {
   const e = encodeURIComponent(q);
   if (service === 'spotify') return q ? `spotify:search:${e}` : 'spotify:';
   if (service === 'ytmusic') return q ? `https://music.youtube.com/search?q=${e}` : 'https://music.youtube.com/';
+  if (service === 'amazon') return q ? `https://music.amazon.it/search/${e}` : 'https://music.amazon.it/';
+  if (service === 'deezer') return q ? `https://www.deezer.com/search/${e}` : 'https://www.deezer.com/';
+  if (service === 'soundcloud') return q ? `https://soundcloud.com/search?q=${e}` : 'https://soundcloud.com/';
+  if (service === 'apple') return q ? `https://music.apple.com/it/search?term=${e}` : 'https://music.apple.com/';
   return q ? `https://www.youtube.com/results?search_query=${e}` : 'https://music.youtube.com/';
 }
 
@@ -79,14 +94,38 @@ export default {
     if (m.intent === 'music') {
       let q = s.q;
       let service = api.store.settings.musicService;
-      if (/\bsu spotify\b/.test(q)) service = 'spotify';
-      else if (/\bsu youtube music\b/.test(q)) service = 'ytmusic';
-      else if (/\bsu youtube\b/.test(q)) service = 'youtube';
+      let customApp = service === 'app' ? (api.store.settings.musicAppName || '').trim() : '';
+      // "su Spotify", "su Deezer"... oppure "su <qualsiasi app>" (es. "su Lyra")
+      const known = Object.keys(MUSIC_SERVICES).find((k) => MUSIC_SERVICES[k].re.test(q));
+      if (known) { service = known; customApp = ''; q = q.replace(MUSIC_SERVICES[known].re, ' '); }
+      else {
+        const su = q.match(/\bsu ([a-z0-9][\w .'-]{1,24})$/);
+        if (su && !/\b(volume|radio)\b/.test(su[1])) { service = 'app'; customApp = su[1].trim(); q = q.slice(0, su.index); }
+      }
       q = q
-        .replace(/\bsu (?:spotify|youtube music|youtube)\b/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
         .replace(/^(?:un po' di|un po di|della|la canzone|il brano|la playlist|l'album|qualcosa di|le canzoni di|musica di|la musica di|canzoni di|un po' di musica di)\s+/, '')
         .trim();
-      if (/^(?:musica|un po' di musica|della musica|qualcosa|un po' di musica)$/.test(q)) q = '';
+      if (/^(?:musica|un po' di musica|della musica|qualcosa|un po' di musica)?$/.test(q)) q = '';
+      if (service === 'app' && customApp) {
+        // app scelta dall'utente (es. Lyra): la apro e faccio partire la musica
+        const r = await dev.findApp(customApp);
+        if (r && r.ok) {
+          return {
+            say: q ? `Apro ${r.label} e faccio partire la musica: ${titleCase(q)} lo può scegliere lì.` : `Musica con ${r.label}, in arrivo.`,
+            leaves: true,
+            last: { intent: 'music', slots: { q } },
+            after: async () => {
+              await report(await dev.launchApp(r.pkg), api);
+              setTimeout(() => dev.media('play'), 2500);
+            },
+          };
+        }
+        if (r && r.msg === 'unsupported') return { say: "Dal browser non posso aprire le app, {h}: serve l'app Android di Klark." };
+        return { say: `Non trovo l'app ${titleCase(customApp)} sul telefono, {h}. Controlli il nome in SISTEMA, alla voce Musica.` };
+      }
+      if (service === 'app') service = 'youtube';
       const uri = musicUri(q, service);
       const say = q ? `Metto ${titleCase(q)}.` : 'Un po’ di musica in arrivo.';
       return {
@@ -95,7 +134,7 @@ export default {
         last: { intent: 'music', slots: { q } },
         after: async () => {
           let r = await dev.openUri(uri);
-          if (!r.ok && r.msg !== 'notified' && service === 'spotify') r = await dev.openUri(musicUri(q, 'youtube'));
+          if (!r.ok && r.msg !== 'notified' && service !== 'youtube') r = await dev.openUri(musicUri(q, 'youtube'));
           await report(r, api);
         },
       };

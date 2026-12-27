@@ -225,7 +225,8 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
       <section class="sec"><h3>MESSAGGI E MUSICA</h3>
         ${row('Messaggi con', '', `<select data-key="msgChannel"><option value="sms" ${s.msgChannel === 'sms' ? 'selected' : ''}>SMS (invio diretto)</option><option value="whatsapp" ${s.msgChannel === 'whatsapp' ? 'selected' : ''}>WhatsApp</option></select>`)}
         ${row('Chiedi conferma prima di inviare', 'Evita messaggi alla persona sbagliata', sw('confirmMessages', s.confirmMessages))}
-        ${row('Musica con', '', `<select data-key="musicService"><option value="youtube" ${s.musicService === 'youtube' ? 'selected' : ''}>YouTube</option><option value="ytmusic" ${s.musicService === 'ytmusic' ? 'selected' : ''}>YouTube Music</option><option value="spotify" ${s.musicService === 'spotify' ? 'selected' : ''}>Spotify</option></select>`)}
+        ${row('Musica con', 'App usata per "metti musica"', `<select data-key="musicService">${[['youtube', 'YouTube'], ['ytmusic', 'YouTube Music'], ['spotify', 'Spotify'], ['amazon', 'Amazon Music'], ['deezer', 'Deezer'], ['soundcloud', 'SoundCloud'], ['apple', 'Apple Music'], ['app', 'Un’altra app (es. Lyra)']].map(([v, n]) => `<option value="${v}" ${s.musicService === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
+        ${s.musicService === 'app' ? row('Nome dell’app di musica', 'Klark la apre e fa partire la musica', `<input type="text" data-key="musicAppName" value="${escA(s.musicAppName || '')}" placeholder="Lyra">`) : ''}
       </section>
 
       <section class="sec"><h3>MEMORIA</h3>
@@ -298,6 +299,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
         store.set(key, v);
         if (key === 'voice') P.setVoice(v);
         if (key === 'wakeEnabled') onWakeToggle(v);
+        if (key === 'musicService') { const y = body.scrollTop; render(); body.scrollTop = y; }
       });
     });
     body.querySelectorAll('[data-perm]').forEach((b) =>
