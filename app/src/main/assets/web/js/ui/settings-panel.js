@@ -75,6 +75,7 @@ export function createSettingsPanel({ store, platform, hud, onWakeToggle }) {
       <div class="note-box">Con un cervello potente Klark ragiona e chiacchiera come Gemini o Alexa: capisce l'ironia, segue il discorso e cerca su Google. Klark usa prima il PC di casa (se acceso), poi Gemini, e senza internet il cervello del telefono. Contatti e messaggi restano sul telefono.</div>
       ${row('Google Gemini (gratis)', g ? 'Chiave inserita' + (s.geminiModel ? ' · ' + escA(s.geminiModel) : '') : 'Crea una chiave gratuita e incollala qui', `<button class="btn" id="brain-key">CREA CHIAVE</button>`)}
       ${row('Chiave Gemini', '', `<input type="password" autocomplete="off" data-key="geminiKey" value="${escA(g)}" placeholder="AQ... oppure AIza...">`)}
+      ${(() => { try { const e = localStorage.getItem('klark_gemini_error'); return e ? `<div class="note-box">⚠ Ultimo problema con Gemini: ${escA(e)}</div>` : ''; } catch (x) { return ''; } })()}
       ${row('Prova Gemini', '<span id="brain-g-res"></span>', `<button class="btn" id="brain-test-g">PROVA</button>`)}
       ${row('PC di casa (Ollama)', 'Indirizzo del PC, es. 192.168.1.20', `<input type="text" data-key="pcUrl" value="${escA(s.pcUrl || '')}" placeholder="192.168.1.20">`)}
       ${row('Modello sul PC', 'Es. qwen2.5:7b', `<input type="text" data-key="pcModel" value="${escA(s.pcModel || 'qwen2.5:7b')}">`)}

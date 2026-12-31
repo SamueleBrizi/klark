@@ -8,6 +8,7 @@ import { understand } from './understand.js';
 import { recall, teach, correctionOf, lessonOf, previousUserText } from './learn.js';
 import { freeTalk } from '../skills/mind.js';
 import { agentHandle } from './agent.js';
+import { geminiError } from './cloud.js';
 
 // Con Gemini collegato, queste abilità rispondono subito con le regole (istantanee, anche offline)
 // quando sono sicure; tutto il resto lo ragiona Gemini.
@@ -128,6 +129,11 @@ export class Brain {
       try { return await this.core(um, api, false); } catch (e) { return { say: 'Il comando non è riuscito: ' + String(e && e.message || e).slice(0, 80) }; }
     });
     if (r && !r.pending && !r.last) this.ctx.setLast('agent', 'chat', {});
+    // Gemini non ha risposto: salvo il motivo, lo mostro nelle impostazioni
+    try {
+      if (!r) localStorage.setItem('klark_gemini_error', new Date().toLocaleString('it-IT') + ' · ' + (geminiError() || 'nessuna risposta'));
+      else localStorage.removeItem('klark_gemini_error');
+    } catch (e) { /* niente */ }
     return r;
   }
 
